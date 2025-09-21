@@ -1,4 +1,4 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -36,8 +36,42 @@
           transform: rotate(360deg);
         }
       }
+      @keyframes pulse-glow {
+        0%,
+        100% {
+          box-shadow: 0 0 5px rgba(37, 211, 102, 0.3);
+          transform: scale(1);
+        }
+        50% {
+          box-shadow: 0 0 20px rgba(37, 211, 102, 0.6);
+          transform: scale(1.02);
+        }
+      }
+      @keyframes progress-flow {
+        0% {
+          transform: translateX(-100%);
+        }
+        100% {
+          transform: translateX(100%);
+        }
+      }
+      @keyframes float {
+        0%,
+        100% {
+          transform: translateY(0px);
+        }
+        50% {
+          transform: translateY(-10px);
+        }
+      }
       .animate-spin-slow {
         animation: spin 2s linear infinite;
+      }
+      .animate-pulse-glow {
+        animation: pulse-glow 2s ease-in-out infinite;
+      }
+      .animate-float {
+        animation: float 3s ease-in-out infinite;
       }
       .gradient-bg {
         background: linear-gradient(
@@ -50,6 +84,21 @@
       .glass-effect {
         backdrop-filter: blur(16px);
         background: rgba(255, 255, 255, 0.95);
+      }
+      .progress-shimmer::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: linear-gradient(
+          90deg,
+          transparent,
+          rgba(255, 255, 255, 0.4),
+          transparent
+        );
+        animation: progress-flow 2s infinite;
       }
     </style>
   </head>
@@ -67,22 +116,40 @@
 
       <!-- Main Content - Horizontal Layout -->
       <div class="glass-effect rounded-2xl shadow-2xl overflow-hidden">
-        <div class="grid lg:grid-cols-2 gap-0 min-h-[450px]">
+        <div class="grid lg:grid-cols-5 gap-0 min-h-[500px]">
           <!-- Left Side - QR Code -->
           <div
-            class="bg-gradient-to-br from-whatsapp-50 to-white p-6 flex flex-col items-center justify-center"
+            class="lg:col-span-2 bg-gradient-to-br from-whatsapp-50 to-white p-8 flex flex-col items-center justify-center"
           >
             <!-- Status -->
-            <div class="w-full mb-6">
+            <div class="w-full mb-4">
               <div
-                class="status-{{.Status}} px-4 py-3 rounded-xl text-center font-medium text-sm"
+                class="status-{{.Status}} px-4 py-3 rounded-xl text-center font-medium shadow-lg border-2"
                 id="status"
               >
-                <div class="flex items-center justify-center gap-2">
+                <div class="flex items-center justify-center gap-3">
+                  <div class="relative">
+                    <div
+                      class="w-6 h-6 border-3 border-whatsapp-400 border-t-whatsapp-600 rounded-full animate-spin"
+                    ></div>
+                    <div
+                      class="absolute inset-0 w-6 h-6 border-3 border-transparent border-b-whatsapp-300 rounded-full animate-pulse"
+                    ></div>
+                  </div>
+                  <div class="flex flex-col">
+                    <span class="text-base font-semibold"
+                      >Awaiting Authentication</span
+                    >
+                    <span class="text-xs opacity-75 mt-1"
+                      >Please scan the QR code with your device</span
+                    >
+                  </div>
+                </div>
+                <div class="mt-3 w-full bg-gray-200 rounded-full h-1.5">
                   <div
-                    class="w-4 h-4 border-2 border-whatsapp-500 border-t-transparent rounded-full animate-spin-slow"
+                    class="bg-gradient-to-r from-whatsapp-400 to-whatsapp-600 h-1.5 rounded-full animate-pulse"
+                    style="width: 60%"
                   ></div>
-                  <span>Waiting for scan...</span>
                 </div>
               </div>
             </div>
@@ -90,21 +157,45 @@
             <!-- QR Code -->
             {{if .QRImage}}
             <div
-              class="bg-white p-4 rounded-2xl shadow-lg border-2 border-whatsapp-200 hover:border-whatsapp-400 transition-colors duration-300"
+              class="animate-float animate-pulse-glow bg-white p-6 rounded-3xl shadow-2xl border-2 border-whatsapp-200 hover:border-whatsapp-400 transition-all duration-500 hover:shadow-3xl"
             >
-              <img
-                src="data:image/png;base64,{{.QRImage}}"
-                alt="WhatsApp QR Code"
-                class="w-48 h-48 lg:w-56 lg:h-56 rounded-xl"
-              />
+              <div class="relative">
+                <img
+                  src="data:image/png;base64,{{.QRImage}}"
+                  alt="WhatsApp QR Code"
+                  class="w-48 h-48 lg:w-52 lg:h-52 rounded-2xl shadow-inner"
+                />
+                <div
+                  class="absolute -inset-1 bg-gradient-to-r from-whatsapp-400 to-whatsapp-600 rounded-2xl opacity-20 blur-sm"
+                ></div>
+              </div>
+              <div class="mt-4 text-center">
+                <div
+                  class="inline-flex items-center gap-2 px-3 py-1 bg-whatsapp-50 rounded-full"
+                >
+                  <div
+                    class="w-2 h-2 bg-whatsapp-500 rounded-full animate-pulse"
+                  ></div>
+                  <span class="text-xs font-medium text-whatsapp-700"
+                    >Ready for Authentication</span
+                  >
+                </div>
+              </div>
             </div>
             {{else}}
             <div
-              class="bg-gray-100 p-4 rounded-2xl shadow-lg border-2 border-gray-200 w-48 h-48 lg:w-56 lg:h-56 flex items-center justify-center"
+              class="animate-pulse bg-gray-100 p-6 rounded-3xl shadow-2xl border-2 border-gray-200 w-48 h-48 lg:w-52 lg:h-52 flex items-center justify-center"
             >
               <div class="text-gray-400 text-center">
-                <div class="text-3xl mb-1">⏳</div>
-                <p class="text-sm">Generating...</p>
+                <div class="text-4xl mb-2 animate-bounce">⏳</div>
+                <p class="text-sm font-medium">Generating QR Code...</p>
+                <div
+                  class="mt-3 w-16 h-1 bg-gray-300 rounded-full mx-auto relative overflow-hidden progress-shimmer"
+                >
+                  <div
+                    class="absolute inset-0 bg-whatsapp-400 rounded-full"
+                  ></div>
+                </div>
               </div>
             </div>
             {{end}}
@@ -120,16 +211,16 @@
 
           <!-- Right Side - Instructions -->
           <div
-            class="bg-gradient-to-br from-gray-50 to-gray-100 p-6 flex flex-col justify-center"
+            class="lg:col-span-3 bg-gradient-to-br from-gray-50 to-gray-100 p-8 flex flex-col justify-center"
           >
             <div class="space-y-5">
               <!-- Title -->
               <div class="text-center lg:text-left">
                 <h2 class="text-xl font-bold text-gray-800 mb-2">
-                  📋 How to Connect
+                  📋 Authentication Steps
                 </h2>
                 <p class="text-gray-600 text-sm">
-                  Follow these steps to link your WhatsApp
+                  Complete the following steps to establish secure connection
                 </p>
               </div>
 
@@ -200,14 +291,17 @@
                   </div>
                   <div>
                     <h3 class="font-medium text-gray-800 text-sm mb-0.5">
-                      Scan QR Code
+                      Authenticate Connection
                     </h3>
-                    <p class="text-gray-600 text-xs">Point camera at QR code</p>
+                    <p class="text-gray-600 text-xs">
+                      Scan the QR code to establish secure link
+                    </p>
                   </div>
                 </div>
               </div>
 
               <!-- Footer Info -->
+
               <div
                 class="bg-whatsapp-50 p-4 rounded-xl border border-whatsapp-200"
               >

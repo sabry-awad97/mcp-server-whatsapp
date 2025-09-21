@@ -124,6 +124,14 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Start WhatsApp connection in background (non-blocking)
+	go func() {
+		logger.Info("Starting WhatsApp connection in background...")
+		if err := connectWhatsAppAsync(whatsappService, logger); err != nil {
+			logger.Error("WhatsApp connection failed", err)
+		}
+	}()
+
 	// Register WhatsApp tools
 	if err := registerWhatsAppTools(server, whatsappService); err != nil {
 		logger.Error("Failed to register WhatsApp tools", err)
@@ -134,7 +142,8 @@ func main() {
 	setupGracefulShutdown(server, logger)
 
 	// Start server based on transport type
-	if cfg.Server.Transport.Type == "http" {
+	switch cfg.Server.Transport.Type {
+	case "http":
 		// Start HTTP server in goroutine to avoid blocking
 		go func() {
 			logger.Info("Starting HTTP server",
@@ -154,14 +163,27 @@ func main() {
 			"transport", cfg.Server.Transport.Type,
 			"address", fmt.Sprintf("%s:%d", cfg.Server.Transport.HTTP.Address, cfg.Server.Transport.HTTP.Port),
 			"tools_count", len(server.GetRegisteredTools()),
+			"whatsapp_status", "connecting_in_background",
 			"endpoints", []string{
 				fmt.Sprintf("http://%s:%d/mcp", cfg.Server.Transport.HTTP.Address, cfg.Server.Transport.HTTP.Port),
 				fmt.Sprintf("ws://%s:%d/mcp", cfg.Server.Transport.HTTP.Address, cfg.Server.Transport.HTTP.Port),
 			},
 		)
-	} else {
+
+		// For HTTP mode, keep the server running
+		logger.Info("HTTP server is running. WhatsApp connection in progress...")
+		logger.Info("Server ready to accept MCP connections",
+			"note", "WhatsApp tools will be available once connection is established")
+
+	case "stdio":
 		// For stdio transport, start normally (blocking)
 		logger.Info("Starting stdio server")
+		logger.Info("MCP server starting",
+			"transport", cfg.Server.Transport.Type,
+			"tools_count", len(server.GetRegisteredTools()),
+			"whatsapp_status", "connecting_in_background",
+		)
+
 		if err := server.Start(cfg.Server.Transport.Type); err != nil {
 			logger.Error("Failed to start server", err)
 			os.Exit(1)
@@ -171,6 +193,10 @@ func main() {
 			"transport", cfg.Server.Transport.Type,
 			"tools_count", len(server.GetRegisteredTools()),
 		)
+
+	default:
+		logger.Error("Unknown transport type", fmt.Errorf("unsupported transport: %s", cfg.Server.Transport.Type))
+		os.Exit(1)
 	}
 
 	// Wait for shutdown signal
@@ -373,17 +399,31 @@ func initializeWhatsAppService(cfg *config.Config, logger *logging.ZerologLogger
 		return nil, fmt.Errorf("failed to create WhatsApp service: %w", err)
 	}
 
+	logger.Info("WhatsApp service initialized (connection will start in background)")
+	return service, nil
+}
+
+// connectWhatsAppAsync connects to WhatsApp asynchronously
+func connectWhatsAppAsync(service tools.WhatsAppService, logger *logging.ZerologLogger) error {
+	// Type assert to get the underlying WhatsApp service
+	whatsappSvc, ok := service.(*whatsapp.WhatsAppService)
+	if !ok {
+		logger.Warn("WhatsApp service is not the expected type, skipping connection")
+		return nil
+	}
+
 	// Connect to WhatsApp (this will display QR code if needed)
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second) // 5 minutes for QR scan
 	defer cancel()
 
 	logger.Info("Connecting to WhatsApp... (QR code will be displayed)")
-	if err := service.Connect(ctx); err != nil {
-		return nil, fmt.Errorf("failed to connect to WhatsApp: %w", err)
+	if err := whatsappSvc.Connect(ctx); err != nil {
+		logger.Error("Failed to connect to WhatsApp", err)
+		return fmt.Errorf("failed to connect to WhatsApp: %w", err)
 	}
 
 	logger.Info("Successfully connected to WhatsApp")
-	return service, nil
+	return nil
 }
 
 // applyFlagOverrides applies command line flag overrides to the configuration
