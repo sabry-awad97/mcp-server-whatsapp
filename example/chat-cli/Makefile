@@ -119,9 +119,51 @@ quick-start: setup ollama-pull run ## Complete quick start (setup + pull model +
 ci: install type-check build test ## CI pipeline
 	@echo "✅ CI pipeline completed successfully!"
 
+# MCP Server Management
+mcp-build: ## Build the WhatsApp MCP server
+	@echo "🔨 Building WhatsApp MCP Server..."
+	@cd ../.. && make build
+	@echo "✅ MCP Server built!"
+
+mcp-run-stdio: ## Run MCP server with stdio transport
+	@echo "🚀 Starting MCP server (stdio)..."
+	@cd ../.. && make run-stdio
+
+mcp-run-http: ## Run MCP server with HTTP transport
+	@echo "🚀 Starting MCP server (HTTP)..."
+	@cd ../.. && make run-http
+
+mcp-test: ## Test MCP server initialization
+	@echo "🧪 Testing MCP server..."
+	@cd ../.. && make demo-init
+
+# Enhanced CLI modes
+run-simple: ## Run simple CLI mode (no MCP)
+	@echo "🤖 Starting Simple Chat CLI..."
+	bun start simple
+
+run-enhanced: ## Run enhanced CLI mode (with MCP)
+	@echo "🌟 Starting Enhanced Chat CLI with MCP..."
+	bun start enhanced
+
+run-mcp: run-enhanced ## Alias for run-enhanced
+
+# Full development workflow
+dev-full: mcp-build run-enhanced ## Build MCP server and run enhanced CLI
+
 # Environment setup
 env-check: ## Check environment requirements
 	@echo "🔍 Checking environment..."
 	@powershell -Command "if (-not (Get-Command bun -ErrorAction SilentlyContinue)) { Write-Host '❌ Bun not found'; exit 1 }"
 	@powershell -Command "if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Host '❌ Node.js not found'; exit 1 }"
+	@powershell -Command "if (-not (Get-Command go -ErrorAction SilentlyContinue)) { Write-Host '❌ Go not found'; exit 1 }"
 	@echo "✅ Environment check passed!"
+
+# MCP Integration check
+mcp-check: ## Check MCP server availability
+	@echo "🔍 Checking MCP server..."
+	@if exist "..\\..\\bin\\mcp-server-whatsapp.exe" ( echo "✅ MCP server binary found" ) else ( echo "❌ MCP server not built. Run: make mcp-build" )
+
+# Complete setup with MCP
+setup-full: setup mcp-build ## Complete setup including MCP server
+	@echo "✅ Full setup complete with MCP server!"

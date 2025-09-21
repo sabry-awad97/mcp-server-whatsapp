@@ -4,6 +4,12 @@
       "command": "mcp-server-time",
       "args": [],
       "disabled": false
+    },
+    "whatsapp": {
+      "description": "WhatsApp MCP Server for messaging operations",
+      "command": "..\\..\\bin\\mcp-server-whatsapp.exe",
+      "args": ["-transport", "stdio", "-log-level", "info"],
+      "disabled": false
     }
   }
 }
