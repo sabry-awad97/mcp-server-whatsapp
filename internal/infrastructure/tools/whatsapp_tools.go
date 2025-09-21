@@ -18,6 +18,7 @@ type WhatsAppToolsRegistry struct {
 type WhatsAppService interface {
 	SendMessage(ctx context.Context, phoneNumber, message string) error
 	SendBulkMessages(ctx context.Context, recipients []BulkRecipient) (*BulkMessageResult, error)
+	GetMessageStatus(ctx context.Context, messageID string) (*MessageStatus, error)
 	GetContacts(ctx context.Context) ([]Contact, error)
 	GetChats(ctx context.Context, limit int) ([]Chat, error)
 	GetChatHistory(ctx context.Context, chatID string, limit int) ([]Message, error)
@@ -104,6 +105,41 @@ type BulkMessageStatus struct {
 	RetryCount  int       `json:"retry_count"`
 }
 
+// MessageStatus represents the detailed status of a WhatsApp message
+type MessageStatus struct {
+	MessageID     string                 `json:"message_id"`
+	Status        string                 `json:"status"` // sent, delivered, read, failed, pending
+	PhoneNumber   string                 `json:"phone_number"`
+	SentAt        time.Time              `json:"sent_at,omitempty"`
+	DeliveredAt   time.Time              `json:"delivered_at,omitempty"`
+	ReadAt        time.Time              `json:"read_at,omitempty"`
+	FailedAt      time.Time              `json:"failed_at,omitempty"`
+	Error         string                 `json:"error,omitempty"`
+	MessageType   string                 `json:"message_type"`   // text, image, audio, video, document
+	MessageLength int                    `json:"message_length"` // character count for text messages
+	Metadata      map[string]interface{} `json:"metadata,omitempty"`
+	ReadReceipts  []ReadReceipt          `json:"read_receipts,omitempty"`
+	DeliveryInfo  *DeliveryInfo          `json:"delivery_info,omitempty"`
+}
+
+// ReadReceipt represents a read receipt for a message
+type ReadReceipt struct {
+	PhoneNumber string    `json:"phone_number"`
+	ReadAt      time.Time `json:"read_at"`
+	UserName    string    `json:"user_name,omitempty"`
+}
+
+// DeliveryInfo represents detailed delivery information
+type DeliveryInfo struct {
+	Attempts      int                    `json:"attempts"`
+	LastAttemptAt time.Time              `json:"last_attempt_at,omitempty"`
+	NextRetryAt   time.Time              `json:"next_retry_at,omitempty"`
+	RetryCount    int                    `json:"retry_count"`
+	Cost          float64                `json:"cost,omitempty"`
+	Provider      string                 `json:"provider,omitempty"`
+	NetworkInfo   map[string]interface{} `json:"network_info,omitempty"`
+}
+
 // NewWhatsAppToolsRegistry creates a new WhatsApp tools registry
 func NewWhatsAppToolsRegistry(whatsappService WhatsAppService) *WhatsAppToolsRegistry {
 	return &WhatsAppToolsRegistry{
@@ -116,6 +152,7 @@ func (r *WhatsAppToolsRegistry) GetTools() []*entities.ToolDefinition {
 	return []*entities.ToolDefinition{
 		r.getSendMessageTool(),
 		r.getSendBulkMessagesTool(),
+		r.getGetMessageStatusTool(),
 		r.getGetContactsTool(),
 		r.getGetChatsTool(),
 		r.getGetChatHistoryTool(),
@@ -325,6 +362,145 @@ func (r *WhatsAppToolsRegistry) getSendBulkMessagesTool() *entities.ToolDefiniti
 		},
 		Category:  "messaging",
 		Tags:      []string{"whatsapp", "bulk", "messaging", "batch"},
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}
+}
+
+// getGetMessageStatusTool returns the get message status tool definition
+func (r *WhatsAppToolsRegistry) getGetMessageStatusTool() *entities.ToolDefinition {
+	return &entities.ToolDefinition{
+		ID:          "whatsapp_get_message_status",
+		Name:        "get_message_status",
+		Description: "Get the delivery and read status of a WhatsApp message with detailed tracking information",
+		InputSchema: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"message_id": map[string]interface{}{
+					"type":        "string",
+					"description": "The unique message ID to check status for",
+					"minLength":   10,
+					"maxLength":   100,
+					"pattern":     "^[a-zA-Z0-9_-]+$",
+				},
+				"include_read_receipts": map[string]interface{}{
+					"type":        "boolean",
+					"description": "Include read receipt information if available (optional)",
+					"default":     true,
+				},
+				"include_delivery_info": map[string]interface{}{
+					"type":        "boolean",
+					"description": "Include detailed delivery information (optional)",
+					"default":     true,
+				},
+			},
+			"required": []string{"message_id"},
+		},
+		OutputSchema: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"message_id": map[string]interface{}{
+					"type":        "string",
+					"description": "The message ID that was queried",
+				},
+				"status": map[string]interface{}{
+					"type":        "string",
+					"description": "Current message status",
+					"enum":        []string{"pending", "sent", "delivered", "read", "failed"},
+				},
+				"phone_number": map[string]interface{}{
+					"type":        "string",
+					"description": "Recipient's phone number",
+				},
+				"message_type": map[string]interface{}{
+					"type":        "string",
+					"description": "Type of message",
+					"enum":        []string{"text", "image", "audio", "video", "document"},
+				},
+				"message_length": map[string]interface{}{
+					"type":        "integer",
+					"description": "Message length in characters (for text messages)",
+				},
+				"sent_at": map[string]interface{}{
+					"type":        "string",
+					"description": "Timestamp when message was sent",
+					"format":      "date-time",
+				},
+				"delivered_at": map[string]interface{}{
+					"type":        "string",
+					"description": "Timestamp when message was delivered",
+					"format":      "date-time",
+				},
+				"read_at": map[string]interface{}{
+					"type":        "string",
+					"description": "Timestamp when message was read",
+					"format":      "date-time",
+				},
+				"failed_at": map[string]interface{}{
+					"type":        "string",
+					"description": "Timestamp when message failed",
+					"format":      "date-time",
+				},
+				"error": map[string]interface{}{
+					"type":        "string",
+					"description": "Error message if status is failed",
+				},
+				"read_receipts": map[string]interface{}{
+					"type":        "array",
+					"description": "Read receipt information (for group messages)",
+					"items": map[string]interface{}{
+						"type": "object",
+						"properties": map[string]interface{}{
+							"phone_number": map[string]interface{}{
+								"type":        "string",
+								"description": "Phone number of the reader",
+							},
+							"read_at": map[string]interface{}{
+								"type":        "string",
+								"description": "When the message was read",
+								"format":      "date-time",
+							},
+							"user_name": map[string]interface{}{
+								"type":        "string",
+								"description": "Display name of the reader",
+							},
+						},
+					},
+				},
+				"delivery_info": map[string]interface{}{
+					"type":        "object",
+					"description": "Detailed delivery information",
+					"properties": map[string]interface{}{
+						"attempts": map[string]interface{}{
+							"type":        "integer",
+							"description": "Number of delivery attempts",
+						},
+						"retry_count": map[string]interface{}{
+							"type":        "integer",
+							"description": "Number of retries performed",
+						},
+						"cost": map[string]interface{}{
+							"type":        "number",
+							"description": "Message delivery cost",
+						},
+						"provider": map[string]interface{}{
+							"type":        "string",
+							"description": "Service provider used",
+						},
+						"network_info": map[string]interface{}{
+							"type":        "object",
+							"description": "Network and carrier information",
+						},
+					},
+				},
+				"metadata": map[string]interface{}{
+					"type":        "object",
+					"description": "Additional message metadata",
+				},
+			},
+		},
+		Category:  "messaging",
+		Tags:      []string{"whatsapp", "status", "tracking", "delivery", "read-receipts"},
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
 	}
@@ -734,6 +910,133 @@ func (r *WhatsAppToolsRegistry) SendBulkMessagesHandler(ctx context.Context, par
 	return response, nil
 }
 
+// GetMessageStatusHandler handles the get message status tool
+func (r *WhatsAppToolsRegistry) GetMessageStatusHandler(ctx context.Context, params map[string]any) (any, error) {
+	// Extract message ID from parameters
+	messageIDRaw, ok := params["message_id"]
+	if !ok {
+		return nil, fmt.Errorf("message_id parameter is required")
+	}
+
+	messageID, ok := messageIDRaw.(string)
+	if !ok {
+		return nil, fmt.Errorf("message_id must be a string")
+	}
+
+	// Validate message ID
+	if messageID == "" {
+		return nil, fmt.Errorf("message_id cannot be empty")
+	}
+
+	if len(messageID) < 10 {
+		return nil, fmt.Errorf("message_id must be at least 10 characters long")
+	}
+
+	// Extract optional parameters
+	includeReadReceipts := true
+	if includeReadReceiptsRaw, exists := params["include_read_receipts"]; exists {
+		if includeReadReceiptsBool, ok := includeReadReceiptsRaw.(bool); ok {
+			includeReadReceipts = includeReadReceiptsBool
+		}
+	}
+
+	includeDeliveryInfo := true
+	if includeDeliveryInfoRaw, exists := params["include_delivery_info"]; exists {
+		if includeDeliveryInfoBool, ok := includeDeliveryInfoRaw.(bool); ok {
+			includeDeliveryInfo = includeDeliveryInfoBool
+		}
+	}
+
+	// Call the WhatsApp service
+	status, err := r.whatsappService.GetMessageStatus(ctx, messageID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get message status: %w", err)
+	}
+
+	// Build response
+	response := map[string]any{
+		"message_id":     status.MessageID,
+		"status":         status.Status,
+		"phone_number":   status.PhoneNumber,
+		"message_type":   status.MessageType,
+		"message_length": status.MessageLength,
+	}
+
+	// Add timestamps if they exist
+	if !status.SentAt.IsZero() {
+		response["sent_at"] = status.SentAt.Format(time.RFC3339)
+	}
+
+	if !status.DeliveredAt.IsZero() {
+		response["delivered_at"] = status.DeliveredAt.Format(time.RFC3339)
+	}
+
+	if !status.ReadAt.IsZero() {
+		response["read_at"] = status.ReadAt.Format(time.RFC3339)
+	}
+
+	if !status.FailedAt.IsZero() {
+		response["failed_at"] = status.FailedAt.Format(time.RFC3339)
+	}
+
+	// Add error if present
+	if status.Error != "" {
+		response["error"] = status.Error
+	}
+
+	// Add metadata if present
+	if len(status.Metadata) > 0 {
+		response["metadata"] = status.Metadata
+	}
+
+	// Add read receipts if requested and available
+	if includeReadReceipts && len(status.ReadReceipts) > 0 {
+		readReceipts := make([]map[string]any, len(status.ReadReceipts))
+		for i, receipt := range status.ReadReceipts {
+			readReceipts[i] = map[string]any{
+				"phone_number": receipt.PhoneNumber,
+				"read_at":      receipt.ReadAt.Format(time.RFC3339),
+			}
+			if receipt.UserName != "" {
+				readReceipts[i]["user_name"] = receipt.UserName
+			}
+		}
+		response["read_receipts"] = readReceipts
+	}
+
+	// Add delivery info if requested and available
+	if includeDeliveryInfo && status.DeliveryInfo != nil {
+		deliveryInfo := map[string]any{
+			"attempts":    status.DeliveryInfo.Attempts,
+			"retry_count": status.DeliveryInfo.RetryCount,
+		}
+
+		if !status.DeliveryInfo.LastAttemptAt.IsZero() {
+			deliveryInfo["last_attempt_at"] = status.DeliveryInfo.LastAttemptAt.Format(time.RFC3339)
+		}
+
+		if !status.DeliveryInfo.NextRetryAt.IsZero() {
+			deliveryInfo["next_retry_at"] = status.DeliveryInfo.NextRetryAt.Format(time.RFC3339)
+		}
+
+		if status.DeliveryInfo.Cost > 0 {
+			deliveryInfo["cost"] = status.DeliveryInfo.Cost
+		}
+
+		if status.DeliveryInfo.Provider != "" {
+			deliveryInfo["provider"] = status.DeliveryInfo.Provider
+		}
+
+		if len(status.DeliveryInfo.NetworkInfo) > 0 {
+			deliveryInfo["network_info"] = status.DeliveryInfo.NetworkInfo
+		}
+
+		response["delivery_info"] = deliveryInfo
+	}
+
+	return response, nil
+}
+
 // GetContactsHandler handles the get contacts tool
 func (r *WhatsAppToolsRegistry) GetContactsHandler(ctx context.Context, params map[string]any) (any, error) {
 	contacts, err := r.whatsappService.GetContacts(ctx)
@@ -863,6 +1166,7 @@ func (r *WhatsAppToolsRegistry) GetToolHandlers() map[string]ports.ToolHandler {
 	return map[string]ports.ToolHandler{
 		"send_message":          r.SendMessageHandler,
 		"send_bulk_messages":    r.SendBulkMessagesHandler,
+		"get_message_status":    r.GetMessageStatusHandler,
 		"get_contacts":          r.GetContactsHandler,
 		"get_chats":             r.GetChatsHandler,
 		"get_chat_history":      r.GetChatHistoryHandler,

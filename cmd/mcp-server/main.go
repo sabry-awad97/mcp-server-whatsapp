@@ -455,6 +455,92 @@ func (m *MockWhatsAppService) SendMediaMessage(ctx context.Context, phoneNumber,
 	return nil
 }
 
+func (m *MockWhatsAppService) GetMessageStatus(ctx context.Context, messageID string) (*tools.MessageStatus, error) {
+	// Mock implementation for message status tracking
+	time.Sleep(100 * time.Millisecond) // Simulate API delay
+
+	// Mock different status scenarios based on message ID
+	var status string
+	var deliveredAt, readAt, failedAt time.Time
+	var error string
+
+	// Simulate different message states based on ID pattern
+	switch {
+	case messageID == "":
+		return nil, fmt.Errorf("message ID is required")
+	case len(messageID) < 10:
+		return nil, fmt.Errorf("invalid message ID format")
+	case messageID[len(messageID)-1] == '0': // 10% failed messages
+		status = "failed"
+		failedAt = time.Now().Add(-5 * time.Minute)
+		error = "Message delivery failed: recipient not reachable"
+	case messageID[len(messageID)-1] == '1': // 10% pending messages
+		status = "pending"
+	case messageID[len(messageID)-1] == '2': // 10% sent but not delivered
+		status = "sent"
+	case messageID[len(messageID)-1] <= '6': // 40% delivered but not read
+		status = "delivered"
+		deliveredAt = time.Now().Add(-2 * time.Minute)
+	default: // 30% read messages
+		status = "read"
+		deliveredAt = time.Now().Add(-10 * time.Minute)
+		readAt = time.Now().Add(-5 * time.Minute)
+	}
+
+	sentAt := time.Now().Add(-15 * time.Minute)
+
+	// Create mock read receipts for read messages
+	var readReceipts []tools.ReadReceipt
+	if status == "read" {
+		readReceipts = []tools.ReadReceipt{
+			{
+				PhoneNumber: "+1234567890",
+				ReadAt:      readAt,
+				UserName:    "John Doe",
+			},
+		}
+	}
+
+	// Create mock delivery info
+	deliveryInfo := &tools.DeliveryInfo{
+		Attempts:      1,
+		LastAttemptAt: sentAt,
+		RetryCount:    0,
+		Cost:          0.005,
+		Provider:      "WhatsApp Business API",
+		NetworkInfo: map[string]interface{}{
+			"carrier": "Verizon",
+			"country": "US",
+		},
+	}
+
+	if status == "failed" {
+		deliveryInfo.Attempts = 3
+		deliveryInfo.RetryCount = 2
+		deliveryInfo.LastAttemptAt = failedAt
+	}
+
+	return &tools.MessageStatus{
+		MessageID:     messageID,
+		Status:        status,
+		PhoneNumber:   "+1234567890",
+		SentAt:        sentAt,
+		DeliveredAt:   deliveredAt,
+		ReadAt:        readAt,
+		FailedAt:      failedAt,
+		Error:         error,
+		MessageType:   "text",
+		MessageLength: 25, // Mock message length
+		Metadata: map[string]interface{}{
+			"template_name": "",
+			"campaign_id":   "",
+			"user_agent":    "WhatsApp/2.23.24",
+		},
+		ReadReceipts: readReceipts,
+		DeliveryInfo: deliveryInfo,
+	}, nil
+}
+
 func (m *MockWhatsAppService) SendBulkMessages(ctx context.Context, recipients []tools.BulkRecipient) (*tools.BulkMessageResult, error) {
 	// Mock implementation for bulk messaging
 	startTime := time.Now()
