@@ -149,6 +149,11 @@ func (l *ZerologLogger) SetLevel(level string) error {
 	return nil
 }
 
+// GetZerolog returns the underlying zerolog logger for advanced usage
+func (l *ZerologLogger) GetZerolog() zerolog.Logger {
+	return l.logger
+}
+
 // LoggerConfig represents logger configuration
 type LoggerConfig struct {
 	Level      string `json:"level" yaml:"level"`

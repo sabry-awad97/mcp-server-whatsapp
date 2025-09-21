@@ -1,0 +1,536 @@
+package whatsapp
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"time"
+
+	_ "github.com/mattn/go-sqlite3"
+	"github.com/rs/zerolog"
+	"go.mau.fi/whatsmeow"
+	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/store"
+	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	waLog "go.mau.fi/whatsmeow/util/log"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/tools"
+)
+
+// WhatsmeowClient wraps the whatsmeow client with our interface
+type WhatsmeowClient struct {
+	client    *whatsmeow.Client
+	logger    zerolog.Logger
+	container *sqlstore.Container
+	device    *store.Device
+	connected bool
+}
+
+// WhatsmeowConfig holds configuration for the WhatsApp client
+type WhatsmeowConfig struct {
+	DatabasePath string
+	LogLevel     string
+	DeviceName   string
+}
+
+// NewWhatsmeowClient creates a new WhatsApp client using whatsmeow
+func NewWhatsmeowClient(config WhatsmeowConfig, logger zerolog.Logger) (*WhatsmeowClient, error) {
+	// Create database connection for session storage
+	dbLog := waLog.Stdout("whatsmeow-store", "INFO", true)
+
+	// Open SQLite database for storing session data
+	db, err := sql.Open("sqlite3", config.DatabasePath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open database: %w", err)
+	}
+
+	// Create store container
+	container := sqlstore.NewWithDB(db, "sqlite3", dbLog)
+
+	// Get the first device or create a new one
+	deviceStore, err := container.GetFirstDevice(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("failed to get device: %w", err)
+	}
+
+	// Create whatsmeow client
+	clientLog := waLog.Stdout("whatsmeow-client", "INFO", true)
+	client := whatsmeow.NewClient(deviceStore, clientLog)
+
+	whatsmeowClient := &WhatsmeowClient{
+		client:    client,
+		logger:    logger,
+		container: container,
+		device:    deviceStore,
+		connected: false,
+	}
+
+	// Set up event handlers
+	whatsmeowClient.setupEventHandlers()
+
+	return whatsmeowClient, nil
+}
+
+// setupEventHandlers configures event handlers for the WhatsApp client
+func (w *WhatsmeowClient) setupEventHandlers() {
+	w.client.AddEventHandler(func(evt interface{}) {
+		switch v := evt.(type) {
+		case *events.Connected:
+			w.connected = true
+			w.logger.Info().Msg("WhatsApp client connected")
+
+		case *events.Disconnected:
+			w.connected = false
+			w.logger.Info().Msg("WhatsApp client disconnected")
+
+		case *events.LoggedOut:
+			w.connected = false
+			w.logger.Info().Msg("WhatsApp client logged out")
+
+		case *events.Message:
+			w.handleIncomingMessage(v)
+
+		case *events.Receipt:
+			w.handleMessageReceipt(v)
+
+		case *events.ChatPresence:
+			w.handlePresenceUpdate(v)
+
+		default:
+			w.logger.Debug().
+				Str("event_type", fmt.Sprintf("%T", v)).
+				Msg("Received WhatsApp event")
+		}
+	})
+}
+
+// Connect establishes connection to WhatsApp
+func (w *WhatsmeowClient) Connect(ctx context.Context) error {
+	if w.client.Store.ID == nil {
+		// Not logged in, need to scan QR code
+		qrChan, err := w.client.GetQRChannel(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to get QR channel: %w", err)
+		}
+
+		err = w.client.Connect()
+		if err != nil {
+			return fmt.Errorf("failed to connect: %w", err)
+		}
+
+		// Wait for QR code and display it
+		for evt := range qrChan {
+			if evt.Event == "code" {
+				w.logger.Info().
+					Str("qr_code", evt.Code).
+					Msg("QR code received - scan with WhatsApp mobile app")
+
+				// In a real implementation, you might want to:
+				// 1. Generate QR code image
+				// 2. Display it in terminal or web interface
+				// 3. Save it to file
+				fmt.Printf("\nQR Code: %s\n", evt.Code)
+				fmt.Println("Scan this QR code with your WhatsApp mobile app")
+
+			} else {
+				w.logger.Info().
+					Str("event", evt.Event).
+					Msg("QR channel event")
+			}
+		}
+	} else {
+		// Already logged in, just connect
+		err := w.client.Connect()
+		if err != nil {
+			return fmt.Errorf("failed to connect: %w", err)
+		}
+	}
+
+	// Wait for connection
+	select {
+	case <-time.After(30 * time.Second):
+		return fmt.Errorf("connection timeout")
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+		if w.connected {
+			w.logger.Info().Msg("Successfully connected to WhatsApp")
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	return fmt.Errorf("failed to establish connection")
+}
+
+// Disconnect closes the WhatsApp connection
+func (w *WhatsmeowClient) Disconnect() {
+	if w.client != nil {
+		w.client.Disconnect()
+	}
+	w.connected = false
+}
+
+// IsConnected returns the connection status
+func (w *WhatsmeowClient) IsConnected() bool {
+	return w.connected && w.client.IsConnected()
+}
+
+// SendMessage sends a text message to a phone number
+func (w *WhatsmeowClient) SendMessage(ctx context.Context, phoneNumber, message string) error {
+	if !w.IsConnected() {
+		return fmt.Errorf("WhatsApp client is not connected")
+	}
+
+	// Parse phone number to JID
+	jid, err := w.parsePhoneNumber(phoneNumber)
+	if err != nil {
+		return fmt.Errorf("invalid phone number: %w", err)
+	}
+
+	// Create message
+	msg := &waE2E.Message{
+		Conversation: proto.String(message),
+	}
+
+	// Send message
+	resp, err := w.client.SendMessage(ctx, jid, msg)
+	if err != nil {
+		return fmt.Errorf("failed to send message: %w", err)
+	}
+
+	w.logger.Info().
+		Str("message_id", resp.ID).
+		Str("phone_number", phoneNumber).
+		Str("timestamp", resp.Timestamp.String()).
+		Msg("Message sent successfully")
+
+	return nil
+}
+
+// SendBulkMessages sends messages to multiple recipients
+func (w *WhatsmeowClient) SendBulkMessages(ctx context.Context, recipients []tools.BulkRecipient) (*tools.BulkMessageResult, error) {
+	if !w.IsConnected() {
+		return nil, fmt.Errorf("WhatsApp client is not connected")
+	}
+
+	startTime := time.Now()
+	results := make([]tools.BulkMessageStatus, len(recipients))
+
+	successCount := 0
+	failedCount := 0
+	rateLimitHits := 0
+
+	for i, recipient := range recipients {
+		// Rate limiting - WhatsApp has strict limits
+		if i > 0 && i%10 == 0 {
+			select {
+			case <-time.After(1 * time.Second):
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+
+		// Parse phone number
+		jid, err := w.parsePhoneNumber(recipient.PhoneNumber)
+		if err != nil {
+			results[i] = tools.BulkMessageStatus{
+				PhoneNumber: recipient.PhoneNumber,
+				Status:      "failed",
+				Error:       fmt.Sprintf("Invalid phone number: %v", err),
+				SentAt:      time.Now(),
+				RetryCount:  0,
+			}
+			failedCount++
+			continue
+		}
+
+		// Apply variable substitution if provided
+		message := recipient.Message
+		for key, value := range recipient.Variables {
+			message = fmt.Sprintf(message, map[string]string{key: value})
+		}
+
+		// Create and send message
+		msg := &waE2E.Message{
+			Conversation: proto.String(message),
+		}
+
+		resp, err := w.client.SendMessage(ctx, jid, msg)
+		if err != nil {
+			results[i] = tools.BulkMessageStatus{
+				PhoneNumber: recipient.PhoneNumber,
+				Status:      "failed",
+				Error:       err.Error(),
+				SentAt:      time.Now(),
+				RetryCount:  0,
+			}
+			failedCount++
+
+			// Check if it's a rate limit error
+			if isRateLimitError(err) {
+				rateLimitHits++
+			}
+		} else {
+			results[i] = tools.BulkMessageStatus{
+				PhoneNumber: recipient.PhoneNumber,
+				MessageID:   resp.ID,
+				Status:      "sent",
+				SentAt:      resp.Timestamp,
+				RetryCount:  0,
+			}
+			successCount++
+		}
+	}
+
+	processingTime := time.Since(startTime)
+
+	return &tools.BulkMessageResult{
+		TotalMessages:  len(recipients),
+		SuccessfulSent: successCount,
+		Failed:         failedCount,
+		Results:        results,
+		ProcessingTime: processingTime,
+		RateLimitHits:  rateLimitHits,
+		EstimatedCost:  float64(successCount) * 0.005, // Estimated cost
+	}, nil
+}
+
+// GetMessageStatus retrieves the status of a message
+func (w *WhatsmeowClient) GetMessageStatus(ctx context.Context, messageID string) (*tools.MessageStatus, error) {
+	// Note: WhatsApp Web API doesn't provide direct message status queries
+	// This would need to be implemented using message receipts and local storage
+	// For now, we'll return a basic implementation
+
+	return &tools.MessageStatus{
+		MessageID:     messageID,
+		Status:        "sent", // Would need to track this locally
+		PhoneNumber:   "",     // Would need to be stored when sending
+		SentAt:        time.Now(),
+		MessageType:   "text",
+		MessageLength: 0,
+		Metadata:      make(map[string]interface{}),
+	}, nil
+}
+
+// GetContacts retrieves WhatsApp contacts
+func (w *WhatsmeowClient) GetContacts(ctx context.Context) ([]tools.Contact, error) {
+	if !w.IsConnected() {
+		return nil, fmt.Errorf("WhatsApp client is not connected")
+	}
+
+	// Get contacts from WhatsApp
+	contacts, err := w.client.Store.Contacts.GetAllContacts(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get contacts: %w", err)
+	}
+
+	// Convert to our format
+	result := make([]tools.Contact, 0, len(contacts))
+	for jid, contact := range contacts {
+		result = append(result, tools.Contact{
+			ID:          jid.String(),
+			Name:        contact.FullName,
+			PhoneNumber: "+" + jid.User,
+			IsBlocked:   false, // Would need additional API calls
+			LastSeen:    "",    // Would need presence info
+		})
+	}
+
+	return result, nil
+}
+
+// GetChats retrieves recent chat conversations
+func (w *WhatsmeowClient) GetChats(ctx context.Context, limit int) ([]tools.Chat, error) {
+	if !w.IsConnected() {
+		return nil, fmt.Errorf("WhatsApp client is not connected")
+	}
+
+	// Note: whatsmeow doesn't provide a direct "get chats" API
+	// This would typically be implemented by:
+	// 1. Listening to message events and building a local chat list
+	// 2. Using the WhatsApp Business API if available
+	// 3. Querying local message storage
+
+	// For now, return empty list with a note
+	w.logger.Warn().Msg("GetChats not fully implemented - requires local message storage")
+	return []tools.Chat{}, nil
+}
+
+// GetChatHistory retrieves message history for a chat
+func (w *WhatsmeowClient) GetChatHistory(ctx context.Context, chatID string, limit int) ([]tools.Message, error) {
+	if !w.IsConnected() {
+		return nil, fmt.Errorf("WhatsApp client is not connected")
+	}
+
+	// Parse chat ID to JID
+	_, err := types.ParseJID(chatID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid chat ID: %w", err)
+	}
+
+	// Note: Getting message history requires implementing message storage
+	// whatsmeow provides events for incoming messages, but doesn't store them
+	w.logger.Warn().
+		Str("chat_id", chatID).
+		Msg("GetChatHistory not fully implemented - requires local message storage")
+
+	return []tools.Message{}, nil
+}
+
+// GetConnectionStatus returns the current connection status
+func (w *WhatsmeowClient) GetConnectionStatus(ctx context.Context) (tools.ConnectionStatus, error) {
+	var phoneNumber string
+	if w.device != nil && w.device.ID != nil {
+		phoneNumber = "+" + w.device.ID.User
+	}
+
+	return tools.ConnectionStatus{
+		IsConnected: w.IsConnected(),
+		PhoneNumber: phoneNumber,
+		Status:      w.getStatusString(),
+		LastSeen:    time.Now(), // Would track actual last activity
+	}, nil
+}
+
+// CreateGroup creates a new WhatsApp group
+func (w *WhatsmeowClient) CreateGroup(ctx context.Context, name string, participants []string) (*tools.Group, error) {
+	if !w.IsConnected() {
+		return nil, fmt.Errorf("WhatsApp client is not connected")
+	}
+
+	// Parse participant phone numbers to JIDs
+	participantJIDs := make([]types.JID, len(participants))
+	for i, participant := range participants {
+		jid, err := w.parsePhoneNumber(participant)
+		if err != nil {
+			return nil, fmt.Errorf("invalid participant phone number %s: %w", participant, err)
+		}
+		participantJIDs[i] = jid
+	}
+
+	// Create group using the correct API
+	req := whatsmeow.ReqCreateGroup{
+		Name:         name,
+		Participants: participantJIDs,
+	}
+
+	resp, err := w.client.CreateGroup(ctx, req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create group: %w", err)
+	}
+
+	return &tools.Group{
+		ID:           resp.JID.String(),
+		Name:         name,
+		Participants: participants,
+		AdminJID:     w.device.ID.String(),
+		CreatedAt:    time.Now(),
+	}, nil
+}
+
+// SendMediaMessage sends a media message (image, video, document, etc.)
+func (w *WhatsmeowClient) SendMediaMessage(ctx context.Context, phoneNumber, mediaPath, caption string) error {
+	if !w.IsConnected() {
+		return fmt.Errorf("WhatsApp client is not connected")
+	}
+
+	// Parse phone number
+	jid, err := w.parsePhoneNumber(phoneNumber)
+	if err != nil {
+		return fmt.Errorf("invalid phone number: %w", err)
+	}
+
+	// Read media file
+	mediaData, err := os.ReadFile(mediaPath)
+	if err != nil {
+		return fmt.Errorf("failed to read media file: %w", err)
+	}
+
+	// Upload media and send
+	uploaded, err := w.client.Upload(ctx, mediaData, whatsmeow.MediaImage) // Detect type automatically
+	if err != nil {
+		return fmt.Errorf("failed to upload media: %w", err)
+	}
+
+	// Create media message
+	msg := &waE2E.Message{
+		ImageMessage: &waE2E.ImageMessage{
+			Caption:       proto.String(caption),
+			URL:           proto.String(uploaded.URL),
+			DirectPath:    proto.String(uploaded.DirectPath),
+			MediaKey:      uploaded.MediaKey,
+			Mimetype:      proto.String("image/jpeg"), // Would detect from file
+			FileEncSHA256: uploaded.FileEncSHA256,
+			FileSHA256:    uploaded.FileSHA256,
+			FileLength:    proto.Uint64(uint64(len(mediaData))),
+		},
+	}
+
+	// Send message
+	_, err = w.client.SendMessage(ctx, jid, msg)
+	if err != nil {
+		return fmt.Errorf("failed to send media message: %w", err)
+	}
+
+	return nil
+}
+
+// Helper methods
+
+func (w *WhatsmeowClient) parsePhoneNumber(phoneNumber string) (types.JID, error) {
+	// Remove + and any non-digit characters
+	cleaned := ""
+	for _, char := range phoneNumber {
+		if char >= '0' && char <= '9' {
+			cleaned += string(char)
+		}
+	}
+
+	if len(cleaned) < 10 {
+		return types.JID{}, fmt.Errorf("phone number too short: %s", phoneNumber)
+	}
+
+	// Create JID for individual chat
+	return types.NewJID(cleaned, types.DefaultUserServer), nil
+}
+
+func (w *WhatsmeowClient) getStatusString() string {
+	if w.IsConnected() {
+		return "connected"
+	}
+	return "disconnected"
+}
+
+func isRateLimitError(err error) bool {
+	// Check if error indicates rate limiting
+	// This would need to be implemented based on actual WhatsApp error responses
+	return false
+}
+
+// Event handlers
+
+func (w *WhatsmeowClient) handleIncomingMessage(evt *events.Message) {
+	w.logger.Info().
+		Str("from", evt.Info.Sender.String()).
+		Str("message_id", evt.Info.ID).
+		Msg("Received message")
+}
+
+func (w *WhatsmeowClient) handleMessageReceipt(evt *events.Receipt) {
+	w.logger.Debug().
+		Str("message_id", evt.MessageIDs[0]).
+		Str("type", string(evt.Type)).
+		Msg("Message receipt received")
+}
+
+func (w *WhatsmeowClient) handlePresenceUpdate(evt *events.ChatPresence) {
+	w.logger.Debug().
+		Str("chat", evt.MessageSource.Chat.String()).
+		Str("presence", string(evt.State)).
+		Msg("Presence update")
+}

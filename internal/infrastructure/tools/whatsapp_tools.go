@@ -29,6 +29,7 @@ type WhatsAppService interface {
 
 // Contact represents a WhatsApp contact
 type Contact struct {
+	ID          string `json:"id"`
 	PhoneNumber string `json:"phone_number"`
 	Name        string `json:"name"`
 	IsBlocked   bool   `json:"is_blocked"`

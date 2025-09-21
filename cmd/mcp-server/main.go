@@ -9,12 +9,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/spf13/viper"
+
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/domain/entities"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/domain/ports"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/config"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/logging"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/mcp"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/tools"
+	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/whatsapp"
 )
 
 var (
@@ -114,8 +117,12 @@ func main() {
 	server.SetRateLimiter(rateLimiter)
 	server.AddMiddleware(mcp.RateLimitingMiddleware(rateLimiter))
 
-	// Initialize WhatsApp service (mock for now)
-	whatsappService := &MockWhatsAppService{}
+	// Initialize WhatsApp service based on configuration
+	whatsappService, err := initializeWhatsAppService(cfg, logger)
+	if err != nil {
+		logger.Error("Failed to initialize WhatsApp service", err)
+		os.Exit(1)
+	}
 
 	// Register WhatsApp tools
 	if err := registerWhatsAppTools(server, whatsappService); err != nil {
@@ -356,6 +363,53 @@ Supported Tools:
   • create_group        - Create WhatsApp groups
   • send_media_message  - Send media files
 `, serverName, serverVersion, serverName, serverVersion, serverDesc)
+}
+
+func initializeWhatsAppService(cfg *config.Config, logger *logging.ZerologLogger) (tools.WhatsAppService, error) {
+	// Check if we should use real WhatsApp integration
+	useRealWhatsApp := viper.GetBool("whatsapp.use_real_client")
+
+	if useRealWhatsApp {
+		// Initialize real WhatsApp service with whatsmeow
+		whatsmeowConfig := whatsapp.WhatsmeowConfig{
+			DatabasePath: viper.GetString("whatsapp.database_path"),
+			LogLevel:     viper.GetString("logging.level"),
+			DeviceName:   viper.GetString("whatsapp.device_name"),
+		}
+
+		// Set default values if not configured
+		if whatsmeowConfig.DatabasePath == "" {
+			whatsmeowConfig.DatabasePath = "./whatsapp_session.db"
+		}
+		if whatsmeowConfig.DeviceName == "" {
+			whatsmeowConfig.DeviceName = "MCP WhatsApp Server"
+		}
+
+		// Create zerolog logger for whatsmeow
+		zerologLogger := logger.GetZerolog()
+
+		service, err := whatsapp.NewWhatsAppService(whatsmeowConfig, zerologLogger)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create WhatsApp service: %w", err)
+		}
+
+		// Connect to WhatsApp (this may require QR code scanning)
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+
+		logger.Info("Connecting to WhatsApp... (QR code may be required)")
+		if err := service.Connect(ctx); err != nil {
+			logger.Warn("Failed to connect to WhatsApp, falling back to mock service", "error", err.Error())
+			return &MockWhatsAppService{}, nil
+		}
+
+		logger.Info("Successfully connected to WhatsApp")
+		return service, nil
+	}
+
+	// Use mock service for development
+	logger.Info("Using mock WhatsApp service for development")
+	return &MockWhatsAppService{}, nil
 }
 
 // MockWhatsAppService provides a mock implementation for development
