@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "time": {
+      "command": "mcp-server-time",
+      "args": [],
+      "disabled": false
+    }
+  }
+}
