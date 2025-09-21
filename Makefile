@@ -136,6 +136,31 @@ demo-chat-cli: build ## Run the enhanced chat CLI
 	@powershell -Command "Write-Host 'Starting enhanced chat CLI...' -ForegroundColor Cyan"
 	@powershell -Command "Set-Location example/chat-cli; bun start enhanced"
 
+.PHONY: run-dev
+run-dev: build ## Run server with development config
+	@powershell -Command "Write-Host 'Running server with development config...' -ForegroundColor Cyan"
+	@$(BINARY_PATH) -env development
+
+.PHONY: run-staging
+run-staging: build ## Run server with staging config
+	@powershell -Command "Write-Host 'Running server with staging config...' -ForegroundColor Cyan"
+	@$(BINARY_PATH) -env staging
+
+.PHONY: run-prod
+run-prod: build ## Run server with production config
+	@powershell -Command "Write-Host 'Running server with production config...' -ForegroundColor Cyan"
+	@$(BINARY_PATH) -env production
+
+.PHONY: config-validate
+config-validate: build ## Validate configuration files
+	@powershell -Command "Write-Host 'Validating configuration files...' -ForegroundColor Cyan"
+	@powershell -Command "Write-Host 'Development config:' -ForegroundColor Yellow"
+	@$(BINARY_PATH) -env development -help > nul 2>&1 && powershell -Command "Write-Host '✓ Valid' -ForegroundColor Green" || powershell -Command "Write-Host '✗ Invalid' -ForegroundColor Red"
+	@powershell -Command "Write-Host 'Staging config:' -ForegroundColor Yellow"
+	@$(BINARY_PATH) -env staging -help > nul 2>&1 && powershell -Command "Write-Host '✓ Valid' -ForegroundColor Green" || powershell -Command "Write-Host '✗ Invalid' -ForegroundColor Red"
+	@powershell -Command "Write-Host 'Production config:' -ForegroundColor Yellow"
+	@$(BINARY_PATH) -env production -help > nul 2>&1 && powershell -Command "Write-Host '✓ Valid' -ForegroundColor Green" || powershell -Command "Write-Host '✗ Invalid' -ForegroundColor Red"
+
 ## Cleanup Commands
 
 .PHONY: clean

@@ -1,0 +1,145 @@
+# WhatsApp MCP Server - Default Configuration
+# This is the base configuration file that can be overridden by environment-specific configs
+
+server:
+  name: "WhatsApp MCP Server"
+  version: "1.0.0"
+  description: "Model Context Protocol server for WhatsApp integration"
+  
+  transport:
+    type: "stdio"  # stdio, http
+    http:
+      address: "localhost"
+      port: 8080
+      read_timeout: "30s"
+      write_timeout: "30s"
+      shutdown_timeout: "30s"
+      cors:
+        enabled: false
+        allowed_origins: ["*"]
+        allowed_methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
+        allowed_headers: ["Content-Type", "Authorization"]
+  
+  timeouts:
+    request: "30s"
+    shutdown: "30s"
+    tool_execution: "60s"
+  
+  rate_limit:
+    enabled: true
+    strategy: "token_bucket"  # token_bucket, sliding_window, adaptive
+    requests: 100
+    window: "1m"
+    burst_limit: 10
+  
+  metadata:
+    author: "Sabry Awad"
+    license: "MIT"
+    homepage: "https://github.com/sabry-awad97/mcp-server-whatsapp"
+
+database:
+  type: "sqlite"  # sqlite, postgres, mysql
+  dsn: "mcp_server.db"
+  max_open_conns: 25
+  max_idle_conns: 5
+  max_lifetime: "5m"
+  auto_migrate: true
+
+whatsapp:
+  provider: "mock"  # mock, business_api, cloud_api
+  api_key: ""       # Set via environment variable MCP_WHATSAPP_API_KEY
+  api_secret: ""    # Set via environment variable MCP_WHATSAPP_API_SECRET
+  base_url: "https://graph.facebook.com/v18.0"
+  webhook_url: ""
+  phone_number: ""  # Your WhatsApp Business phone number
+  
+  timeouts:
+    request: "30s"
+  
+  rate_limit:
+    enabled: true
+    requests: 80      # WhatsApp Business API limit
+    window: "1m"
+  
+  features:
+    media_messages: true
+    template_messages: false
+    interactive_messages: false
+    group_management: true
+    contact_sync: true
+    message_history: true
+  
+  metadata:
+    business_name: ""
+    business_description: ""
+
+logging:
+  level: "info"           # debug, info, warn, error
+  format: "json"          # json, text
+  output: ["console"]     # console, file, syslog
+  structured: true
+  
+  file:
+    path: "logs/mcp-server.log"
+    max_size: 100         # MB
+    max_backups: 3        # number of files
+    max_age: 28           # days
+    compress: true
+  
+  fields:
+    service: "mcp-whatsapp-server"
+    version: "1.0.0"
+    component: "main"
+
+security:
+  authentication:
+    enabled: false
+    provider: "jwt"       # jwt, oauth2, api_key
+    jwt_secret: ""        # Set via environment variable MCP_JWT_SECRET
+    token_ttl: "24h"
+    refresh_ttl: "168h"   # 7 days
+  
+  authorization:
+    enabled: false
+    model: "rbac"         # rbac, abac
+    roles:
+      admin: ["*"]
+      user: ["send_message", "get_contacts", "get_chats"]
+      readonly: ["get_contacts", "get_chats", "get_chat_history"]
+    permissions:
+      send_message: ["whatsapp:message:send"]
+      get_contacts: ["whatsapp:contacts:read"]
+      get_chats: ["whatsapp:chats:read"]
+  
+  encryption:
+    algorithm: "AES-256-GCM"
+    key_size: 256
+    secret_key: ""        # Set via environment variable MCP_SECRET_KEY
+  
+  api_keys:
+    enabled: false
+    keys: {}              # Set via environment variables
+    rotation: false
+    rotation_ttl: "720h"  # 30 days
+
+metrics:
+  enabled: false
+  provider: "prometheus"  # prometheus, statsd
+  address: ":9090"
+  path: "/metrics"
+  namespace: "mcp"
+  subsystem: "whatsapp"
+  
+  labels:
+    service: "mcp-whatsapp-server"
+    version: "1.0.0"
+    instance: "default"
+    component: "main"
+
+features:
+  health_checks: true
+  metrics: false
+  tracing: false
+  profiling: false
+  hot_reload: false
+  experimental_api: false

@@ -11,17 +11,20 @@ import (
 
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/domain/entities"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/domain/ports"
+	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/config"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/logging"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/mcp"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/tools"
 )
 
 var (
-	transportType = flag.String("transport", "stdio", "Transport type: stdio, http")
-	logLevel      = flag.String("log-level", "info", "Log level: debug, info, warn, error")
-	logOutput     = flag.String("log-output", "console", "Log output: console, file, both")
-	logFile       = flag.String("log-file", "mcp-server.log", "Log file path")
-	httpAddr      = flag.String("http-addr", ":8080", "HTTP server address")
+	configPath    = flag.String("config", "", "Path to configuration file")
+	environment   = flag.String("env", "", "Environment (development, staging, production)")
+	transportType = flag.String("transport", "", "Transport type: stdio, http (overrides config)")
+	logLevel      = flag.String("log-level", "", "Log level: debug, info, warn, error (overrides config)")
+	logOutput     = flag.String("log-output", "", "Log output: console, file, both (overrides config)")
+	logFile       = flag.String("log-file", "", "Log file path (overrides config)")
+	httpAddr      = flag.String("http-addr", "", "HTTP server address (overrides config)")
 	version       = flag.Bool("version", false, "Show version information")
 	help          = flag.Bool("help", false, "Show help information")
 )
@@ -45,17 +48,34 @@ func main() {
 		return
 	}
 
-	// Initialize logger
-	logger, err := initializeLogger()
+	// Detect environment
+	env := config.DetectEnvironment()
+	if *environment != "" {
+		env = config.Environment(*environment)
+	}
+
+	// Load configuration
+	cfg, err := config.LoadConfig(*configPath, env)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Failed to load configuration: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Override config with command line flags
+	applyFlagOverrides(cfg)
+
+	// Initialize logger with config
+	logger, err := initializeLoggerFromConfig(cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Failed to initialize logger: %v\n", err)
 		os.Exit(1)
 	}
 
 	logger.Info("Starting MCP server",
-		"name", serverName,
-		"version", serverVersion,
-		"transport", *transportType,
+		"name", cfg.Server.Name,
+		"version", cfg.Server.Version,
+		"environment", env.String(),
+		"transport", cfg.Server.Transport.Type,
 	)
 
 	// Create server info
@@ -103,19 +123,48 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Start server
-	if err := server.Start(*transportType); err != nil {
-		logger.Error("Failed to start server", err)
-		os.Exit(1)
-	}
-
-	// Setup graceful shutdown
+	// Setup graceful shutdown before starting server
 	setupGracefulShutdown(server, logger)
 
-	logger.Info("MCP server started successfully",
-		"transport", *transportType,
-		"tools_count", len(server.GetRegisteredTools()),
-	)
+	// Start server based on transport type
+	if cfg.Server.Transport.Type == "http" {
+		// Start HTTP server in goroutine to avoid blocking
+		go func() {
+			logger.Info("Starting HTTP server",
+				"address", cfg.Server.Transport.HTTP.Address,
+				"port", cfg.Server.Transport.HTTP.Port,
+			)
+			if err := server.Start(cfg.Server.Transport.Type); err != nil {
+				logger.Error("HTTP server failed", err)
+				os.Exit(1)
+			}
+		}()
+
+		// Give the server a moment to start
+		time.Sleep(100 * time.Millisecond)
+
+		logger.Info("MCP server started successfully",
+			"transport", cfg.Server.Transport.Type,
+			"address", fmt.Sprintf("%s:%d", cfg.Server.Transport.HTTP.Address, cfg.Server.Transport.HTTP.Port),
+			"tools_count", len(server.GetRegisteredTools()),
+			"endpoints", []string{
+				fmt.Sprintf("http://%s:%d/mcp", cfg.Server.Transport.HTTP.Address, cfg.Server.Transport.HTTP.Port),
+				fmt.Sprintf("ws://%s:%d/mcp", cfg.Server.Transport.HTTP.Address, cfg.Server.Transport.HTTP.Port),
+			},
+		)
+	} else {
+		// For stdio transport, start normally (blocking)
+		logger.Info("Starting stdio server")
+		if err := server.Start(cfg.Server.Transport.Type); err != nil {
+			logger.Error("Failed to start server", err)
+			os.Exit(1)
+		}
+
+		logger.Info("MCP server started successfully",
+			"transport", cfg.Server.Transport.Type,
+			"tools_count", len(server.GetRegisteredTools()),
+		)
+	}
 
 	// Wait for shutdown signal
 	waitForShutdown()
@@ -215,8 +264,15 @@ func setupGracefulShutdown(server *mcp.Server, logger *logging.ZerologLogger) {
 }
 
 func waitForShutdown() {
-	// Block forever until shutdown signal
-	select {}
+	// Create a channel to receive OS signals
+	sigChan := make(chan os.Signal, 1)
+
+	// Register the channel to receive specific signals
+	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
+
+	// Block until we receive a signal
+	sig := <-sigChan
+	fmt.Printf("\nReceived signal: %s\n", sig)
 }
 
 func showHelp() {
@@ -397,4 +453,83 @@ func (m *MockWhatsAppService) SendMediaMessage(ctx context.Context, phoneNumber,
 	// Mock implementation
 	time.Sleep(200 * time.Millisecond) // Simulate upload delay
 	return nil
+}
+
+// applyFlagOverrides applies command line flag overrides to the configuration
+func applyFlagOverrides(cfg *config.Config) {
+	if *transportType != "" {
+		cfg.Server.Transport.Type = *transportType
+	}
+
+	if *logLevel != "" {
+		cfg.Logging.Level = *logLevel
+	}
+
+	if *logOutput != "" {
+		// Convert single output to slice
+		cfg.Logging.Output = []string{*logOutput}
+	}
+
+	if *logFile != "" {
+		cfg.Logging.File.Path = *logFile
+	}
+
+	if *httpAddr != "" {
+		// Parse address and port
+		if cfg.Server.Transport.Type == "http" {
+			cfg.Server.Transport.HTTP.Address = *httpAddr
+		}
+	}
+}
+
+// initializeLoggerFromConfig initializes the logger from configuration
+func initializeLoggerFromConfig(cfg *config.Config) (*logging.ZerologLogger, error) {
+	logConfig := logging.LoggerConfig{
+		Level:      cfg.Logging.Level,
+		Output:     "console", // Default to console
+		Filename:   cfg.Logging.File.Path,
+		MaxSize:    cfg.Logging.File.MaxSize,
+		MaxBackups: cfg.Logging.File.MaxBackups,
+		MaxAge:     cfg.Logging.File.MaxAge,
+		Compress:   cfg.Logging.File.Compress,
+	}
+
+	// Determine output type from config
+	if len(cfg.Logging.Output) > 0 {
+		if len(cfg.Logging.Output) == 1 {
+			logConfig.Output = cfg.Logging.Output[0]
+		} else {
+			// Multiple outputs - use "both" if console and file are present
+			hasConsole := false
+			hasFile := false
+			for _, output := range cfg.Logging.Output {
+				if output == "console" {
+					hasConsole = true
+				}
+				if output == "file" {
+					hasFile = true
+				}
+			}
+			if hasConsole && hasFile {
+				logConfig.Output = "both"
+			} else if hasFile {
+				logConfig.Output = "file"
+			} else {
+				logConfig.Output = "console"
+			}
+		}
+	}
+
+	baseLogger, err := logging.NewLoggerFromConfig(logConfig)
+	if err != nil {
+		return nil, err
+	}
+
+	// Type assert to get the underlying ZerologLogger
+	if zerologLogger, ok := baseLogger.(*logging.ZerologLogger); ok {
+		return zerologLogger, nil
+	}
+
+	// Fallback to console logger
+	return logging.NewConsoleLogger(cfg.Logging.Level), nil
 }
