@@ -8,10 +8,16 @@
   "private": true,
   "scripts": {
     "start": "bun run index.ts",
+    "start:simple": "bun run index.ts simple",
+    "start:enhanced": "bun run index.ts enhanced",
+    "start:mcp": "bun run index.ts mcp",
     "dev": "bun --watch index.ts",
+    "dev:simple": "bun --watch index.ts simple",
+    "dev:enhanced": "bun --watch index.ts enhanced",
     "build": "bun build index.ts --outdir ./dist --target bun",
     "clean": "rm -rf dist node_modules",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "help": "bun run index.ts help"
   },
   "keywords": [
     "cli",
