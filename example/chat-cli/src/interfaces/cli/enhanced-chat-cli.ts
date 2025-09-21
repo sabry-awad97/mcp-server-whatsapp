@@ -4,9 +4,9 @@
  * Folder: /src/interfaces/cli/
  */
 
+import { google } from "@ai-sdk/google";
 import { stepCountIs, streamText } from "ai";
 import inquirer from "inquirer";
-import { ollama } from "ollama-ai-provider-v2";
 import type { IChatService } from "../../application/services/chat-service.js";
 import type { IMCPService } from "../../application/services/mcp-service.js";
 import { Chat, Configuration } from "../../domain/chat/entities.js";
@@ -26,6 +26,7 @@ export class EnhancedChatCLI {
   private serverClients: MCPServerClient[] = [];
   private toolMapping: MCPToolMapping | null = null;
   private mcpConfig: MCPServersConfiguration;
+  private selectedModel: string = "gemini-2.5-flash";
 
   constructor(
     private readonly chatService: IChatService,
@@ -45,17 +46,20 @@ export class EnhancedChatCLI {
     // Initialize MCP servers
     await this.initializeMCPServers();
 
-    // Select model interactively
+    // Select Google Gemini model interactively
     await this.selectModel();
 
-    // Check if selected model is available
-    const isAvailable = await this.chatService.isModelAvailable(
-      this.config.model
-    );
+    // Check if Google API key is available
+    const isAvailable = !!process.env.GOOGLE_GENERATIVE_AI_API_KEY;
     if (!isAvailable) {
       console.log(
         this.outputFormatter.formatError(
-          `Model '${this.config.model}' is not available. Make sure Ollama is running and the model is installed.`
+          "Google Gemini requires an API key. Please set GOOGLE_GENERATIVE_AI_API_KEY environment variable."
+        )
+      );
+      console.log(
+        this.outputFormatter.formatInfo(
+          "Get your API key from: https://makersuite.google.com/app/apikey"
         )
       );
       console.log(
@@ -66,7 +70,7 @@ export class EnhancedChatCLI {
     } else {
       console.log(
         this.outputFormatter.formatSuccess(
-          `Connected to Ollama with model: ${this.config.model}`
+          `Connected to Google Gemini with model: ${this.selectedModel}`
         )
       );
     }
@@ -138,18 +142,16 @@ export class EnhancedChatCLI {
         this.outputFormatter.formatInfo("Loading available models...")
       );
 
-      // Get available models from Ollama
-      const availableModels = await this.getAvailableModels();
+      // Get available Google Gemini models
+      const availableModels = this.getGoogleModels();
 
       if (availableModels.length === 0) {
         console.log(
-          this.outputFormatter.formatError(
-            "No models found. Make sure Ollama is running and has models installed."
-          )
+          this.outputFormatter.formatError("No Google Gemini models available.")
         );
         console.log(
           this.outputFormatter.formatInfo(
-            "Install a model with: ollama pull llama3.2"
+            "Make sure your Google API key is configured correctly."
           )
         );
         return;
@@ -172,6 +174,7 @@ export class EnhancedChatCLI {
       ]);
 
       // Update configuration with selected model
+      this.selectedModel = selectedModel;
       this.config = Configuration.withModel(selectedModel);
 
       console.log(this.outputFormatter.formatModelSelection(selectedModel));
@@ -185,52 +188,15 @@ export class EnhancedChatCLI {
     }
   }
 
-  private async getAvailableModels(): Promise<
-    Array<{ name: string; value: string }>
-  > {
-    try {
-      // Try to get models from Ollama API
-      const response = await fetch("http://localhost:11434/api/tags");
-      if (!response.ok) {
-        throw new Error("Failed to fetch models");
-      }
+  private getGoogleModels(): Array<{ name: string; value: string }> {
+    return [
+      { name: "Gemini 2.5 Pro (Recommended)", value: "gemini-2.5-pro" },
+      { name: "Gemini 2.5 Flash (Fast)", value: "gemini-2.5-flash" },
+    ];
+  }
 
-      const data = (await response.json()) as {
-        models?: Array<{ name: string; size: number }>;
-      };
-      const models = data.models || [];
-
-      return models
-        .filter((model: any) => {
-          const modelName = model.name.toLowerCase();
-          // Filter out embedding models and other non-chat models
-          return (
-            !modelName.includes("embed") &&
-            !modelName.includes("bge") &&
-            !modelName.includes("mxbai")
-          );
-        })
-        .map((model: any) => ({
-          name: `${model.name} (${this.formatModelSize(model.size)})`,
-          value: model.name,
-        }));
-    } catch (error) {
-      // Fallback to common models if API fails
-      console.log(
-        this.outputFormatter.formatInfo(
-          "Could not fetch models from Ollama API, using common models list"
-        )
-      );
-      return [
-        { name: "llama3.2 (Recommended)", value: "llama3.2" },
-        { name: "llama3.1", value: "llama3.1" },
-        { name: "llama3", value: "llama3" },
-        { name: "codellama", value: "codellama" },
-        { name: "mistral", value: "mistral" },
-        { name: "phi3", value: "phi3" },
-        { name: "gemma2", value: "gemma2" },
-      ];
-    }
+  private getModelProvider() {
+    return google(this.selectedModel);
   }
 
   private formatModelSize(bytes: number): string {
@@ -399,8 +365,11 @@ Respond conversationally and helpfully.`,
       process.stdout.write("\r\x1b[K"); // Clear thinking line
       process.stdout.write(this.outputFormatter.formatStreamingStart());
 
+      // Get the appropriate model provider
+      const modelProvider = this.getModelProvider();
+
       const result = streamText({
-        model: ollama(this.config.model),
+        model: modelProvider,
         messages,
         tools: this.toolMapping?.aiTools || {},
         stopWhen: stepCountIs(5),
