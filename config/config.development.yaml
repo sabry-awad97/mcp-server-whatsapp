@@ -3,21 +3,21 @@
 
 server:
   transport:
-    type: "stdio"  # Use stdio for development with CLI
-  
+    type: "stdio" # Use stdio for development with CLI
+
   rate_limit:
-    enabled: false  # Disable rate limiting in development
+    enabled: false # Disable rate limiting in development
 
 database:
   dsn: "dev_mcp_server.db"
   auto_migrate: true
 
 whatsapp:
-  provider: "mock"  # Always use mock in development
-  
+  provider: "mock" # Always use mock in development
+
   features:
     media_messages: true
-    template_messages: true      # Enable all features for testing
+    template_messages: true # Enable all features for testing
     interactive_messages: true
     group_management: true
     contact_sync: true
@@ -25,28 +25,28 @@ whatsapp:
 
 logging:
   level: "debug"
-  format: "text"        # Human-readable format for development
+  format: "text" # Human-readable format for development
   output: ["console"]
-  structured: false     # Simpler logs for development
-  
+  structured: false # Simpler logs for development
+
   fields:
     component: "dev"
 
 security:
   authentication:
-    enabled: false      # Disable auth in development
-  
+    enabled: false # Disable auth in development
+
   authorization:
-    enabled: false      # Disable authz in development
+    enabled: false # Disable authz in development
 
 metrics:
-  enabled: true         # Enable metrics for development testing
-  address: ":9091"      # Different port to avoid conflicts
+  enabled: true # Enable metrics for development testing
+  address: ":9091" # Different port to avoid conflicts
 
 features:
   health_checks: true
   metrics: true
-  tracing: true         # Enable tracing for debugging
-  profiling: true       # Enable profiling for performance analysis
-  hot_reload: true      # Enable hot reload in development
+  tracing: true # Enable tracing for debugging
+  profiling: true # Enable profiling for performance analysis
+  hot_reload: true # Enable hot reload in development
   experimental_api: true # Enable experimental features

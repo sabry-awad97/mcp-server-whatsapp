@@ -15,9 +15,9 @@ import (
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
-	waLog "go.mau.fi/whatsmeow/util/log"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/qr"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/tools"
 )
 
@@ -28,6 +28,7 @@ type WhatsmeowClient struct {
 	container *sqlstore.Container
 	device    *store.Device
 	connected bool
+	qrService *qr.QRService
 }
 
 // WhatsmeowConfig holds configuration for the WhatsApp client
@@ -35,21 +36,26 @@ type WhatsmeowConfig struct {
 	DatabasePath string
 	LogLevel     string
 	DeviceName   string
+	QRPort       int
+	AutoOpenQR   bool
 }
 
 // NewWhatsmeowClient creates a new WhatsApp client using whatsmeow
 func NewWhatsmeowClient(config WhatsmeowConfig, logger zerolog.Logger) (*WhatsmeowClient, error) {
-	// Create database connection for session storage
-	dbLog := waLog.Stdout("whatsmeow-store", "INFO", true)
-
-	// Open SQLite database for storing session data
-	db, err := sql.Open("sqlite3", config.DatabasePath)
+	// Open SQLite database for storing session data with foreign keys enabled
+	db, err := sql.Open("sqlite3", config.DatabasePath+"?_foreign_keys=on")
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
 
-	// Create store container
-	container := sqlstore.NewWithDB(db, "sqlite3", dbLog)
+	// Create store container with nil logger (we'll use our own)
+	container := sqlstore.NewWithDB(db, "sqlite3", nil)
+
+	// Ensure database tables are created
+	err = container.Upgrade(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("failed to upgrade database: %w", err)
+	}
 
 	// Get the first device or create a new one
 	deviceStore, err := container.GetFirstDevice(context.Background())
@@ -57,9 +63,19 @@ func NewWhatsmeowClient(config WhatsmeowConfig, logger zerolog.Logger) (*Whatsme
 		return nil, fmt.Errorf("failed to get device: %w", err)
 	}
 
-	// Create whatsmeow client
-	clientLog := waLog.Stdout("whatsmeow-client", "INFO", true)
-	client := whatsmeow.NewClient(deviceStore, clientLog)
+	// Create WhatsApp client with nil logger (we'll use our own)
+	client := whatsmeow.NewClient(deviceStore, nil)
+
+	// Create QR service
+	qrConfig := qr.QRConfig{
+		Port:    config.QRPort,
+		Timeout: 2 * time.Minute,
+	}
+	if qrConfig.Port == 0 {
+		qrConfig.Port = 8081
+	}
+
+	qrService := qr.NewQRService(qrConfig, logger)
 
 	whatsmeowClient := &WhatsmeowClient{
 		client:    client,
@@ -67,6 +83,7 @@ func NewWhatsmeowClient(config WhatsmeowConfig, logger zerolog.Logger) (*Whatsme
 		container: container,
 		device:    deviceStore,
 		connected: false,
+		qrService: qrService,
 	}
 
 	// Set up event handlers
@@ -122,19 +139,44 @@ func (w *WhatsmeowClient) Connect(ctx context.Context) error {
 			return fmt.Errorf("failed to connect: %w", err)
 		}
 
+		// Set up QR service callbacks
+		w.qrService.SetCallbacks(
+			func() { // onScan
+				w.logger.Info().Msg("QR code scanned successfully")
+			},
+			func() { // onTimeout
+				w.logger.Warn().Msg("QR code expired")
+			},
+		)
+
 		// Wait for QR code and display it
 		for evt := range qrChan {
 			if evt.Event == "code" {
 				w.logger.Info().
 					Str("qr_code", evt.Code).
-					Msg("QR code received - scan with WhatsApp mobile app")
+					Msg("QR code received - displaying in terminal and web interface")
 
-				// In a real implementation, you might want to:
-				// 1. Generate QR code image
-				// 2. Display it in terminal or web interface
-				// 3. Save it to file
-				fmt.Printf("\nQR Code: %s\n", evt.Code)
-				fmt.Println("Scan this QR code with your WhatsApp mobile app")
+				// Display QR code in terminal and start web server
+				if err := w.qrService.DisplayQRCode(ctx, evt.Code); err != nil {
+					w.logger.Error().Err(err).Msg("Failed to display QR code")
+					// Fallback to simple terminal display
+					fmt.Printf("\nQR Code: %s\n", evt.Code)
+					fmt.Println("Scan this QR code with your WhatsApp mobile app")
+				}
+
+			} else if evt.Event == "success" {
+				w.logger.Info().Msg("QR code scan successful")
+				w.qrService.UpdateStatus("connected")
+
+				// Stop QR service after successful connection
+				go func() {
+					time.Sleep(3 * time.Second)
+					w.qrService.Stop(context.Background())
+				}()
+
+			} else if evt.Event == "timeout" {
+				w.logger.Warn().Msg("QR code scan timeout")
+				w.qrService.UpdateStatus("expired")
 
 			} else {
 				w.logger.Info().
@@ -144,27 +186,34 @@ func (w *WhatsmeowClient) Connect(ctx context.Context) error {
 		}
 	} else {
 		// Already logged in, just connect
+		w.logger.Info().Msg("Using existing session, connecting...")
 		err := w.client.Connect()
 		if err != nil {
 			return fmt.Errorf("failed to connect: %w", err)
 		}
 	}
 
-	// Wait for connection
-	select {
-	case <-time.After(30 * time.Second):
-		return fmt.Errorf("connection timeout")
-	case <-ctx.Done():
-		return ctx.Err()
-	default:
-		if w.connected {
-			w.logger.Info().Msg("Successfully connected to WhatsApp")
-			return nil
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	// Wait for connection with timeout
+	timeout := time.After(60 * time.Second)
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
 
-	return fmt.Errorf("failed to establish connection")
+	for {
+		select {
+		case <-timeout:
+			w.qrService.Stop(ctx)
+			return fmt.Errorf("connection timeout after 60 seconds")
+		case <-ctx.Done():
+			w.qrService.Stop(ctx)
+			return ctx.Err()
+		case <-ticker.C:
+			if w.connected {
+				w.logger.Info().Msg("Successfully connected to WhatsApp")
+				w.qrService.Stop(ctx)
+				return nil
+			}
+		}
+	}
 }
 
 // Disconnect closes the WhatsApp connection

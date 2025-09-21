@@ -33,7 +33,7 @@ security:
 
 whatsapp:
   # Set to true to use real WhatsApp integration, false for mock service
-  use_real_client: false
+  use_real_client: true
   
   # Database path for storing WhatsApp session data
   database_path: "./whatsapp_session.db"
@@ -43,6 +43,10 @@ whatsapp:
   
   # Connection timeout in seconds
   connection_timeout: 60
+  
+  # QR code configuration
+  qr_port: 8081
+  auto_open_qr: true
   
   # Rate limiting for WhatsApp API calls
   rate_limit:

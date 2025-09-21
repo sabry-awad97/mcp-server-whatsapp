@@ -184,27 +184,6 @@ func main() {
 	logger.Info("MCP server stopped")
 }
 
-func initializeLogger() (*logging.ZerologLogger, error) {
-	config := logging.LoggerConfig{
-		Level:    *logLevel,
-		Output:   *logOutput,
-		Filename: *logFile,
-	}
-
-	baseLogger, err := logging.NewLoggerFromConfig(config)
-	if err != nil {
-		return nil, err
-	}
-
-	// Type assert to get the underlying ZerologLogger
-	if zerologLogger, ok := baseLogger.(*logging.ZerologLogger); ok {
-		return zerologLogger, nil
-	}
-
-	// Fallback to console logger
-	return logging.NewConsoleLogger(*logLevel), nil
-}
-
 func registerWhatsAppTools(server *mcp.Server, whatsappService tools.WhatsAppService) error {
 	registry := tools.NewWhatsAppToolsRegistry(whatsappService)
 
@@ -366,289 +345,45 @@ Supported Tools:
 }
 
 func initializeWhatsAppService(cfg *config.Config, logger *logging.ZerologLogger) (tools.WhatsAppService, error) {
-	// Check if we should use real WhatsApp integration
-	useRealWhatsApp := viper.GetBool("whatsapp.use_real_client")
-
-	if useRealWhatsApp {
-		// Initialize real WhatsApp service with whatsmeow
-		whatsmeowConfig := whatsapp.WhatsmeowConfig{
-			DatabasePath: viper.GetString("whatsapp.database_path"),
-			LogLevel:     viper.GetString("logging.level"),
-			DeviceName:   viper.GetString("whatsapp.device_name"),
-		}
-
-		// Set default values if not configured
-		if whatsmeowConfig.DatabasePath == "" {
-			whatsmeowConfig.DatabasePath = "./whatsapp_session.db"
-		}
-		if whatsmeowConfig.DeviceName == "" {
-			whatsmeowConfig.DeviceName = "MCP WhatsApp Server"
-		}
-
-		// Create zerolog logger for whatsmeow
-		zerologLogger := logger.GetZerolog()
-
-		service, err := whatsapp.NewWhatsAppService(whatsmeowConfig, zerologLogger)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create WhatsApp service: %w", err)
-		}
-
-		// Connect to WhatsApp (this may require QR code scanning)
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
-
-		logger.Info("Connecting to WhatsApp... (QR code may be required)")
-		if err := service.Connect(ctx); err != nil {
-			logger.Warn("Failed to connect to WhatsApp, falling back to mock service", "error", err.Error())
-			return &MockWhatsAppService{}, nil
-		}
-
-		logger.Info("Successfully connected to WhatsApp")
-		return service, nil
+	// Initialize real WhatsApp service with whatsmeow
+	whatsmeowConfig := whatsapp.WhatsmeowConfig{
+		DatabasePath: viper.GetString("whatsapp.database_path"),
+		LogLevel:     viper.GetString("logging.level"),
+		DeviceName:   viper.GetString("whatsapp.device_name"),
+		QRPort:       viper.GetInt("whatsapp.qr_port"),
+		AutoOpenQR:   viper.GetBool("whatsapp.auto_open_qr"),
 	}
 
-	// Use mock service for development
-	logger.Info("Using mock WhatsApp service for development")
-	return &MockWhatsAppService{}, nil
-}
-
-// MockWhatsAppService provides a mock implementation for development
-type MockWhatsAppService struct{}
-
-func (m *MockWhatsAppService) SendMessage(ctx context.Context, phoneNumber, message string) error {
-	// Mock implementation
-	time.Sleep(100 * time.Millisecond) // Simulate network delay
-	return nil
-}
-
-func (m *MockWhatsAppService) GetContacts(ctx context.Context) ([]tools.Contact, error) {
-	return []tools.Contact{
-		{
-			PhoneNumber: "+1234567890",
-			Name:        "John Doe",
-			IsBlocked:   false,
-			LastSeen:    "2024-01-15T10:30:00Z",
-		},
-		{
-			PhoneNumber: "+0987654321",
-			Name:        "Jane Smith",
-			IsBlocked:   false,
-			LastSeen:    "2024-01-15T09:15:00Z",
-		},
-	}, nil
-}
-
-func (m *MockWhatsAppService) GetChats(ctx context.Context, limit int) ([]tools.Chat, error) {
-	return []tools.Chat{
-		{
-			ID:           "chat_1",
-			Name:         "John Doe",
-			PhoneNumber:  "+1234567890",
-			IsGroup:      false,
-			UnreadCount:  2,
-			LastActivity: time.Now().Add(-1 * time.Hour),
-		},
-		{
-			ID:           "chat_2",
-			Name:         "Family Group",
-			IsGroup:      true,
-			UnreadCount:  5,
-			LastActivity: time.Now().Add(-30 * time.Minute),
-		},
-	}, nil
-}
-
-func (m *MockWhatsAppService) GetChatHistory(ctx context.Context, chatID string, limit int) ([]tools.Message, error) {
-	return []tools.Message{
-		{
-			ID:        "msg_1",
-			ChatID:    chatID,
-			From:      "+1234567890",
-			To:        "+0987654321",
-			Content:   "Hello, how are you?",
-			Type:      "text",
-			Timestamp: time.Now().Add(-2 * time.Hour),
-			IsFromMe:  false,
-		},
-		{
-			ID:        "msg_2",
-			ChatID:    chatID,
-			From:      "+0987654321",
-			To:        "+1234567890",
-			Content:   "I'm doing great, thanks!",
-			Type:      "text",
-			Timestamp: time.Now().Add(-1 * time.Hour),
-			IsFromMe:  true,
-		},
-	}, nil
-}
-
-func (m *MockWhatsAppService) GetConnectionStatus(ctx context.Context) (tools.ConnectionStatus, error) {
-	return tools.ConnectionStatus{
-		IsConnected: true,
-		PhoneNumber: "+1234567890",
-		Status:      "connected",
-		LastSeen:    time.Now(),
-	}, nil
-}
-
-func (m *MockWhatsAppService) CreateGroup(ctx context.Context, name string, participants []string) (*tools.Group, error) {
-	return &tools.Group{
-		ID:           fmt.Sprintf("group_%d", time.Now().Unix()),
-		Name:         name,
-		Description:  "",
-		Participants: participants,
-		AdminJID:     "+1234567890",
-		CreatedAt:    time.Now(),
-	}, nil
-}
-
-func (m *MockWhatsAppService) SendMediaMessage(ctx context.Context, phoneNumber, mediaPath, caption string) error {
-	// Mock implementation
-	time.Sleep(200 * time.Millisecond) // Simulate upload delay
-	return nil
-}
-
-func (m *MockWhatsAppService) GetMessageStatus(ctx context.Context, messageID string) (*tools.MessageStatus, error) {
-	// Mock implementation for message status tracking
-	time.Sleep(100 * time.Millisecond) // Simulate API delay
-
-	// Mock different status scenarios based on message ID
-	var status string
-	var deliveredAt, readAt, failedAt time.Time
-	var error string
-
-	// Simulate different message states based on ID pattern
-	switch {
-	case messageID == "":
-		return nil, fmt.Errorf("message ID is required")
-	case len(messageID) < 10:
-		return nil, fmt.Errorf("invalid message ID format")
-	case messageID[len(messageID)-1] == '0': // 10% failed messages
-		status = "failed"
-		failedAt = time.Now().Add(-5 * time.Minute)
-		error = "Message delivery failed: recipient not reachable"
-	case messageID[len(messageID)-1] == '1': // 10% pending messages
-		status = "pending"
-	case messageID[len(messageID)-1] == '2': // 10% sent but not delivered
-		status = "sent"
-	case messageID[len(messageID)-1] <= '6': // 40% delivered but not read
-		status = "delivered"
-		deliveredAt = time.Now().Add(-2 * time.Minute)
-	default: // 30% read messages
-		status = "read"
-		deliveredAt = time.Now().Add(-10 * time.Minute)
-		readAt = time.Now().Add(-5 * time.Minute)
+	// Set default values if not configured
+	if whatsmeowConfig.DatabasePath == "" {
+		whatsmeowConfig.DatabasePath = "./whatsapp_session.db"
+	}
+	if whatsmeowConfig.DeviceName == "" {
+		whatsmeowConfig.DeviceName = "MCP WhatsApp Server"
+	}
+	if whatsmeowConfig.QRPort == 0 {
+		whatsmeowConfig.QRPort = 8081
 	}
 
-	sentAt := time.Now().Add(-15 * time.Minute)
+	// Create zerolog logger for whatsmeow
+	zerologLogger := logger.GetZerolog()
 
-	// Create mock read receipts for read messages
-	var readReceipts []tools.ReadReceipt
-	if status == "read" {
-		readReceipts = []tools.ReadReceipt{
-			{
-				PhoneNumber: "+1234567890",
-				ReadAt:      readAt,
-				UserName:    "John Doe",
-			},
-		}
+	service, err := whatsapp.NewWhatsAppService(whatsmeowConfig, zerologLogger)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create WhatsApp service: %w", err)
 	}
 
-	// Create mock delivery info
-	deliveryInfo := &tools.DeliveryInfo{
-		Attempts:      1,
-		LastAttemptAt: sentAt,
-		RetryCount:    0,
-		Cost:          0.005,
-		Provider:      "WhatsApp Business API",
-		NetworkInfo: map[string]interface{}{
-			"carrier": "Verizon",
-			"country": "US",
-		},
+	// Connect to WhatsApp (this will display QR code if needed)
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+
+	logger.Info("Connecting to WhatsApp... (QR code will be displayed)")
+	if err := service.Connect(ctx); err != nil {
+		return nil, fmt.Errorf("failed to connect to WhatsApp: %w", err)
 	}
 
-	if status == "failed" {
-		deliveryInfo.Attempts = 3
-		deliveryInfo.RetryCount = 2
-		deliveryInfo.LastAttemptAt = failedAt
-	}
-
-	return &tools.MessageStatus{
-		MessageID:     messageID,
-		Status:        status,
-		PhoneNumber:   "+1234567890",
-		SentAt:        sentAt,
-		DeliveredAt:   deliveredAt,
-		ReadAt:        readAt,
-		FailedAt:      failedAt,
-		Error:         error,
-		MessageType:   "text",
-		MessageLength: 25, // Mock message length
-		Metadata: map[string]interface{}{
-			"template_name": "",
-			"campaign_id":   "",
-			"user_agent":    "WhatsApp/2.23.24",
-		},
-		ReadReceipts: readReceipts,
-		DeliveryInfo: deliveryInfo,
-	}, nil
-}
-
-func (m *MockWhatsAppService) SendBulkMessages(ctx context.Context, recipients []tools.BulkRecipient) (*tools.BulkMessageResult, error) {
-	// Mock implementation for bulk messaging
-	startTime := time.Now()
-	results := make([]tools.BulkMessageStatus, len(recipients))
-
-	successCount := 0
-	failedCount := 0
-	rateLimitHits := 0
-
-	for i, recipient := range recipients {
-		// Simulate processing delay
-		time.Sleep(50 * time.Millisecond)
-
-		// Mock some failures and rate limits
-		var status string
-		var errorMsg string
-		messageID := ""
-
-		switch {
-		case i%20 == 0: // 5% rate limit simulation
-			status = "rate_limited"
-			errorMsg = "Rate limit exceeded, will retry"
-			rateLimitHits++
-		case i%15 == 0: // ~7% failure simulation
-			status = "failed"
-			errorMsg = "Invalid phone number format"
-			failedCount++
-		default:
-			status = "sent"
-			messageID = fmt.Sprintf("msg_%d_%d", time.Now().Unix(), i)
-			successCount++
-		}
-
-		results[i] = tools.BulkMessageStatus{
-			PhoneNumber: recipient.PhoneNumber,
-			MessageID:   messageID,
-			Status:      status,
-			Error:       errorMsg,
-			SentAt:      time.Now(),
-			RetryCount:  0,
-		}
-	}
-
-	processingTime := time.Since(startTime)
-
-	return &tools.BulkMessageResult{
-		TotalMessages:  len(recipients),
-		SuccessfulSent: successCount,
-		Failed:         failedCount,
-		Results:        results,
-		ProcessingTime: processingTime,
-		RateLimitHits:  rateLimitHits,
-		EstimatedCost:  float64(successCount) * 0.005, // Mock cost calculation
-	}, nil
+	logger.Info("Successfully connected to WhatsApp")
+	return service, nil
 }
 
 // applyFlagOverrides applies command line flag overrides to the configuration

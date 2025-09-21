@@ -3,43 +3,43 @@
 
 server:
   transport:
-    type: "http"        # Use HTTP transport in production
+    type: "http" # Use HTTP transport in production
     http:
-      address: "0.0.0.0"  # Listen on all interfaces
+      address: "0.0.0.0" # Listen on all interfaces
       port: 8080
       read_timeout: "30s"
       write_timeout: "30s"
       shutdown_timeout: "30s"
       cors:
         enabled: true
-        allowed_origins: ["https://yourdomain.com"]  # Restrict origins
+        allowed_origins: ["https://yourdomain.com"] # Restrict origins
         allowed_methods: ["GET", "POST", "OPTIONS"]
         allowed_headers: ["Content-Type", "Authorization"]
-  
+
   rate_limit:
     enabled: true
-    strategy: "adaptive"  # Use adaptive rate limiting in production
-    requests: 1000        # Higher limits for production
+    strategy: "adaptive" # Use adaptive rate limiting in production
+    requests: 1000 # Higher limits for production
     window: "1m"
     burst_limit: 50
 
 database:
-  type: "postgres"      # Use PostgreSQL in production
-  dsn: ""               # Set via MCP_DATABASE_DSN environment variable
+  type: "postgres" # Use PostgreSQL in production
+  dsn: "" # Set via MCP_DATABASE_DSN environment variable
   max_open_conns: 100
   max_idle_conns: 10
   max_lifetime: "10m"
-  auto_migrate: false   # Manual migrations in production
+  auto_migrate: false # Manual migrations in production
 
 whatsapp:
-  provider: "business_api"  # Use real WhatsApp Business API
+  provider: "business_api" # Use real WhatsApp Business API
   base_url: "https://graph.facebook.com/v18.0"
-  
+
   rate_limit:
     enabled: true
-    requests: 80          # WhatsApp Business API limits
+    requests: 80 # WhatsApp Business API limits
     window: "1m"
-  
+
   features:
     media_messages: true
     template_messages: true
@@ -50,17 +50,17 @@ whatsapp:
 
 logging:
   level: "info"
-  format: "json"          # Structured JSON logs for production
+  format: "json" # Structured JSON logs for production
   output: ["file", "console"]
   structured: true
-  
+
   file:
     path: "/var/log/mcp-server/mcp-server.log"
-    max_size: 500         # Larger log files in production
+    max_size: 500 # Larger log files in production
     max_backups: 10
-    max_age: 90           # Keep logs longer in production
+    max_age: 90 # Keep logs longer in production
     compress: true
-  
+
   fields:
     service: "mcp-whatsapp-server"
     version: "1.0.0"
@@ -68,26 +68,26 @@ logging:
 
 security:
   authentication:
-    enabled: true         # Enable authentication in production
+    enabled: true # Enable authentication in production
     provider: "jwt"
-    token_ttl: "8h"       # Shorter token lifetime
-    refresh_ttl: "72h"    # 3 days
-  
+    token_ttl: "8h" # Shorter token lifetime
+    refresh_ttl: "72h" # 3 days
+
   authorization:
-    enabled: true         # Enable authorization in production
+    enabled: true # Enable authorization in production
     model: "rbac"
-  
+
   api_keys:
-    enabled: true         # Enable API key authentication
-    rotation: true        # Enable key rotation
-    rotation_ttl: "168h"  # Weekly rotation
+    enabled: true # Enable API key authentication
+    rotation: true # Enable key rotation
+    rotation_ttl: "168h" # Weekly rotation
 
 metrics:
-  enabled: true           # Enable metrics in production
+  enabled: true # Enable metrics in production
   provider: "prometheus"
   address: ":9090"
   path: "/metrics"
-  
+
   labels:
     service: "mcp-whatsapp-server"
     version: "1.0.0"
@@ -97,7 +97,7 @@ metrics:
 features:
   health_checks: true
   metrics: true
-  tracing: true           # Enable tracing for monitoring
-  profiling: false        # Disable profiling in production
-  hot_reload: false       # Disable hot reload in production
+  tracing: true # Enable tracing for monitoring
+  profiling: false # Disable profiling in production
+  hot_reload: false # Disable hot reload in production
   experimental_api: false # Disable experimental features

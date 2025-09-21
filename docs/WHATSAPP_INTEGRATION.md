@@ -5,6 +5,7 @@ This document explains how to set up and use the real WhatsApp integration using
 ## Overview
 
 The MCP WhatsApp Server supports two modes:
+
 1. **Mock Mode** (default) - For development and testing
 2. **Real Mode** - Connects to actual WhatsApp Web API
 
@@ -130,7 +131,7 @@ whatsapp:
         {
           "phone_number": "+1234567890",
           "message": "Hello {{name}}!",
-          "variables": {"name": "John"},
+          "variables": { "name": "John" },
           "priority": "high"
         },
         {
@@ -167,6 +168,7 @@ whatsapp:
 ### Common Issues
 
 #### 1. QR Code Not Appearing
+
 ```bash
 # Check if real client is enabled
 grep "use_real_client" config/config.yaml
@@ -176,6 +178,7 @@ rm whatsapp_session.db
 ```
 
 #### 2. Connection Timeout
+
 ```bash
 # Increase timeout in config
 whatsapp:
@@ -183,6 +186,7 @@ whatsapp:
 ```
 
 #### 3. Rate Limiting Errors
+
 ```bash
 # Reduce message rate
 whatsapp:
@@ -192,6 +196,7 @@ whatsapp:
 ```
 
 #### 4. Database Errors
+
 ```bash
 # Check database permissions
 ls -la whatsapp_session.db
@@ -212,16 +217,19 @@ INFO Using mock WhatsApp service for development
 ## Security Considerations
 
 ### Session Security
+
 - ✅ Session data is encrypted in SQLite database
 - ✅ No credentials stored in plain text
 - ✅ QR code authentication only
 
 ### Network Security
+
 - ✅ Uses WhatsApp's official Web API protocol
 - ✅ End-to-end encryption maintained
 - ✅ No message content stored locally (by default)
 
 ### Access Control
+
 - ⚠️ Secure your server - anyone with access can send messages
 - ⚠️ Consider implementing authentication for production use
 - ⚠️ Monitor rate limits to prevent abuse
@@ -236,7 +244,7 @@ whatsapp:
   database_path: "/var/lib/mcp-whatsapp/session.db"
   device_name: "Production MCP Server"
   connection_timeout: 30
-  
+
 logging:
   level: "info"
   output: "file"
@@ -268,6 +276,7 @@ CMD ["./mcp-server", "-config", "config/config.yaml"]
 ### Monitoring
 
 Monitor these metrics in production:
+
 - Connection status
 - Message send rates
 - Error rates
@@ -279,6 +288,7 @@ Monitor these metrics in production:
 ### Custom Event Handlers
 
 The whatsmeow client supports custom event handlers for:
+
 - Incoming messages
 - Message receipts
 - Presence updates
@@ -287,6 +297,7 @@ The whatsmeow client supports custom event handlers for:
 ### Message Storage
 
 For full chat history and message status tracking, implement:
+
 - Local message database
 - Message status tracking
 - Receipt handling
@@ -295,6 +306,7 @@ For full chat history and message status tracking, implement:
 ## Support
 
 For issues with:
+
 - **MCP Server**: Check GitHub issues
 - **WhatsApp Integration**: Refer to go.mau.fi/whatsmeow documentation
 - **Protocol Questions**: See MCP specification
@@ -302,6 +314,7 @@ For issues with:
 ## Changelog
 
 ### v1.0.0
+
 - ✅ Initial whatsmeow integration
 - ✅ QR code authentication
 - ✅ Basic messaging features

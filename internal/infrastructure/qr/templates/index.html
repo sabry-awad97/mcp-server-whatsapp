@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WhatsApp QR Code - MCP Server</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              whatsapp: {
+                50: "#f0fdf4",
+                100: "#dcfce7",
+                200: "#bbf7d0",
+                300: "#86efac",
+                400: "#4ade80",
+                500: "#25D366",
+                600: "#16a34a",
+                700: "#15803d",
+                800: "#166534",
+                900: "#14532d",
+              },
+            },
+          },
+        },
+      };
+    </script>
+    <style>
+      @keyframes spin {
+        0% {
+          transform: rotate(0deg);
+        }
+        100% {
+          transform: rotate(360deg);
+        }
+      }
+      .animate-spin-slow {
+        animation: spin 2s linear infinite;
+      }
+      .gradient-bg {
+        background: linear-gradient(
+          135deg,
+          #25d366 0%,
+          #128c7e 50%,
+          #075e54 100%
+        );
+      }
+      .glass-effect {
+        backdrop-filter: blur(16px);
+        background: rgba(255, 255, 255, 0.95);
+      }
+    </style>
+  </head>
+  <body class="min-h-screen gradient-bg flex items-center justify-center p-3">
+    <!-- Main Container -->
+    <div class="w-full max-w-4xl mx-auto">
+      <!-- Header -->
+      <div class="text-center mb-6">
+        <div class="text-4xl mb-2">📱</div>
+        <h1 class="text-2xl font-bold text-white mb-1">WhatsApp Connection</h1>
+        <p class="text-sm text-whatsapp-100 opacity-90">
+          MCP Server QR Scanner
+        </p>
+      </div>
+
+      <!-- Main Content - Horizontal Layout -->
+      <div class="glass-effect rounded-2xl shadow-2xl overflow-hidden">
+        <div class="grid lg:grid-cols-2 gap-0 min-h-[450px]">
+          <!-- Left Side - QR Code -->
+          <div
+            class="bg-gradient-to-br from-whatsapp-50 to-white p-6 flex flex-col items-center justify-center"
+          >
+            <!-- Status -->
+            <div class="w-full mb-6">
+              <div
+                class="status-{{.Status}} px-4 py-3 rounded-xl text-center font-medium text-sm"
+                id="status"
+              >
+                <div class="flex items-center justify-center gap-2">
+                  <div
+                    class="w-4 h-4 border-2 border-whatsapp-500 border-t-transparent rounded-full animate-spin-slow"
+                  ></div>
+                  <span>Waiting for scan...</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- QR Code -->
+            {{if .QRImage}}
+            <div
+              class="bg-white p-4 rounded-2xl shadow-lg border-2 border-whatsapp-200 hover:border-whatsapp-400 transition-colors duration-300"
+            >
+              <img
+                src="data:image/png;base64,{{.QRImage}}"
+                alt="WhatsApp QR Code"
+                class="w-48 h-48 lg:w-56 lg:h-56 rounded-xl"
+              />
+            </div>
+            {{else}}
+            <div
+              class="bg-gray-100 p-4 rounded-2xl shadow-lg border-2 border-gray-200 w-48 h-48 lg:w-56 lg:h-56 flex items-center justify-center"
+            >
+              <div class="text-gray-400 text-center">
+                <div class="text-3xl mb-1">⏳</div>
+                <p class="text-sm">Generating...</p>
+              </div>
+            </div>
+            {{end}}
+
+            <!-- Action Button -->
+            <button
+              onclick="refreshPage()"
+              class="mt-6 bg-whatsapp-500 hover:bg-whatsapp-600 text-white font-medium py-2 px-6 rounded-xl transition-all duration-300 transform hover:scale-105 shadow-md hover:shadow-lg text-sm"
+            >
+              🔄 Refresh QR Code
+            </button>
+          </div>
+
+          <!-- Right Side - Instructions -->
+          <div
+            class="bg-gradient-to-br from-gray-50 to-gray-100 p-6 flex flex-col justify-center"
+          >
+            <div class="space-y-5">
+              <!-- Title -->
+              <div class="text-center lg:text-left">
+                <h2 class="text-xl font-bold text-gray-800 mb-2">
+                  📋 How to Connect
+                </h2>
+                <p class="text-gray-600 text-sm">
+                  Follow these steps to link your WhatsApp
+                </p>
+              </div>
+
+              <!-- Steps -->
+              <div class="space-y-3">
+                <div
+                  class="flex items-start gap-3 p-3 bg-white rounded-xl shadow-sm border border-gray-200 hover:shadow-md transition-shadow"
+                >
+                  <div
+                    class="bg-whatsapp-500 text-white w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs flex-shrink-0 mt-0.5"
+                  >
+                    1
+                  </div>
+                  <div>
+                    <h3 class="font-medium text-gray-800 text-sm mb-0.5">
+                      Open WhatsApp
+                    </h3>
+                    <p class="text-gray-600 text-xs">
+                      Launch WhatsApp on your phone
+                    </p>
+                  </div>
+                </div>
+
+                <div
+                  class="flex items-start gap-3 p-3 bg-white rounded-xl shadow-sm border border-gray-200 hover:shadow-md transition-shadow"
+                >
+                  <div
+                    class="bg-whatsapp-500 text-white w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs flex-shrink-0 mt-0.5"
+                  >
+                    2
+                  </div>
+                  <div>
+                    <h3 class="font-medium text-gray-800 text-sm mb-0.5">
+                      Go to Settings
+                    </h3>
+                    <p class="text-gray-600 text-xs">
+                      Navigate to <strong>Settings</strong> →
+                      <strong>Linked Devices</strong>
+                    </p>
+                  </div>
+                </div>
+
+                <div
+                  class="flex items-start gap-3 p-3 bg-white rounded-xl shadow-sm border border-gray-200 hover:shadow-md transition-shadow"
+                >
+                  <div
+                    class="bg-whatsapp-500 text-white w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs flex-shrink-0 mt-0.5"
+                  >
+                    3
+                  </div>
+                  <div>
+                    <h3 class="font-medium text-gray-800 text-sm mb-0.5">
+                      Link Device
+                    </h3>
+                    <p class="text-gray-600 text-xs">
+                      Tap <strong>"Link a Device"</strong>
+                    </p>
+                  </div>
+                </div>
+
+                <div
+                  class="flex items-start gap-3 p-3 bg-white rounded-xl shadow-sm border border-gray-200 hover:shadow-md transition-shadow"
+                >
+                  <div
+                    class="bg-whatsapp-500 text-white w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs flex-shrink-0 mt-0.5"
+                  >
+                    4
+                  </div>
+                  <div>
+                    <h3 class="font-medium text-gray-800 text-sm mb-0.5">
+                      Scan QR Code
+                    </h3>
+                    <p class="text-gray-600 text-xs">Point camera at QR code</p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Footer Info -->
+              <div
+                class="bg-whatsapp-50 p-4 rounded-xl border border-whatsapp-200"
+              >
+                <div class="text-center space-y-1">
+                  <p
+                    class="text-whatsapp-700 font-medium flex items-center justify-center gap-1 text-sm"
+                  >
+                    🔒 Secure Connection
+                  </p>
+                  <p class="text-whatsapp-600 text-xs">
+                    Encrypted via WhatsApp Web API
+                  </p>
+                  <p class="text-whatsapp-600 text-xs">
+                    ⏱️ Expires in
+                    <span id="countdown" class="font-bold">120</span>s
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Credits -->
+      <div class="text-center mt-4">
+        <p class="text-white/70 text-xs">
+          Powered by <strong>MCP WhatsApp Server</strong>
+        </p>
+      </div>
+    </div>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>

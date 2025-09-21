@@ -17,12 +17,12 @@ export interface IChatService {
   sendMessage(
     chat: Chat,
     message: string,
-    config: Configuration
+    config: Configuration,
   ): Promise<string>;
   streamMessage(
     chat: Chat,
     message: string,
-    config: Configuration
+    config: Configuration,
   ): AsyncIterable<string>;
   isModelAvailable(model: string): Promise<boolean>;
 }
@@ -33,7 +33,7 @@ export class OllamaChatService implements IChatService {
   async sendMessage(
     chat: Chat,
     message: string,
-    config: Configuration
+    config: Configuration,
   ): Promise<string> {
     try {
       const userMessage = ChatMessage.createUserMessage(message);
@@ -61,7 +61,7 @@ export class OllamaChatService implements IChatService {
   async *streamMessage(
     chat: Chat,
     message: string,
-    config: Configuration
+    config: Configuration,
   ): AsyncIterable<string> {
     try {
       const userMessage = ChatMessage.createUserMessage(message);

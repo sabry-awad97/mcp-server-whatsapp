@@ -2,14 +2,14 @@
  * Main CLI interface for the chat application
  */
 
-import { stepCountIs, streamText } from 'ai';
-import { ollama } from 'ollama-ai-provider-v2';
-import inquirer from 'inquirer';
-import { Chat, Configuration } from '../../domain/chat/entities.js';
-import type { IChatService } from '../../application/services/chat-service.js';
-import type { IInputHandler } from '../../infrastructure/cli/input-handler.js';
-import type { IOutputFormatter } from '../../infrastructure/cli/output-formatter.js';
-import { CommandParser } from '../../infrastructure/cli/input-handler.js';
+import { stepCountIs, streamText } from "ai";
+import { ollama } from "ollama-ai-provider-v2";
+import inquirer from "inquirer";
+import { Chat, Configuration } from "../../domain/chat/entities.js";
+import type { IChatService } from "../../application/services/chat-service.js";
+import type { IInputHandler } from "../../infrastructure/cli/input-handler.js";
+import type { IOutputFormatter } from "../../infrastructure/cli/output-formatter.js";
+import { CommandParser } from "../../infrastructure/cli/input-handler.js";
 
 export class ChatCLI {
   private chat: Chat;
@@ -33,14 +33,26 @@ export class ChatCLI {
     await this.selectModel();
 
     // Check if selected model is available
-    const isAvailable = await this.chatService.isModelAvailable(this.config.model);
+    const isAvailable = await this.chatService.isModelAvailable(
+      this.config.model,
+    );
     if (!isAvailable) {
-      console.log(this.outputFormatter.formatError(
-        `Model '${this.config.model}' is not available. Make sure Ollama is running and the model is installed.`
-      ));
-      console.log(this.outputFormatter.formatInfo('You can still use the CLI, but AI responses may fail.'));
+      console.log(
+        this.outputFormatter.formatError(
+          `Model '${this.config.model}' is not available. Make sure Ollama is running and the model is installed.`,
+        ),
+      );
+      console.log(
+        this.outputFormatter.formatInfo(
+          "You can still use the CLI, but AI responses may fail.",
+        ),
+      );
     } else {
-      console.log(this.outputFormatter.formatSuccess(`Connected to Ollama with model: ${this.config.model}`));
+      console.log(
+        this.outputFormatter.formatSuccess(
+          `Connected to Ollama with model: ${this.config.model}`,
+        ),
+      );
     }
 
     while (this.isRunning) {
@@ -200,11 +212,13 @@ export class ChatCLI {
 
   private async selectModel(): Promise<void> {
     try {
-      console.log(this.outputFormatter.formatInfo("Loading available models..."));
-      
+      console.log(
+        this.outputFormatter.formatInfo("Loading available models..."),
+      );
+
       // Get available models from Ollama
       const availableModels = await this.getAvailableModels();
-      
+
       if (availableModels.length === 0) {
         console.log(
           this.outputFormatter.formatError(
@@ -237,14 +251,12 @@ export class ChatCLI {
 
       // Update configuration with selected model
       this.config = Configuration.withModel(selectedModel);
-      
+
       console.log(
         this.outputFormatter.formatSuccess(`Selected model: ${selectedModel}`),
       );
     } catch (error) {
-      console.log(
-        this.outputFormatter.formatError("Failed to load models"),
-      );
+      console.log(this.outputFormatter.formatError("Failed to load models"));
       console.log(
         this.outputFormatter.formatInfo(
           `Using default model: ${this.config.model}`,
@@ -253,7 +265,9 @@ export class ChatCLI {
     }
   }
 
-  private async getAvailableModels(): Promise<Array<{ name: string; value: string }>> {
+  private async getAvailableModels(): Promise<
+    Array<{ name: string; value: string }>
+  > {
     try {
       // Try to get models from Ollama API
       const response = await fetch("http://localhost:11434/api/tags");
@@ -261,17 +275,21 @@ export class ChatCLI {
         throw new Error("Failed to fetch models");
       }
 
-      const data = await response.json() as { models?: Array<{ name: string; size: number }> };
+      const data = (await response.json()) as {
+        models?: Array<{ name: string; size: number }>;
+      };
       const models = data.models || [];
 
       return models
         .filter((model) => {
           const modelName = model.name.toLowerCase();
           // Filter out embedding models and other non-chat models
-          return !modelName.includes('embed') && 
-                 !modelName.includes('nomic') &&
-                 !modelName.includes('bge') &&
-                 !modelName.includes('mxbai');
+          return (
+            !modelName.includes("embed") &&
+            !modelName.includes("nomic") &&
+            !modelName.includes("bge") &&
+            !modelName.includes("mxbai")
+          );
         })
         .map((model) => ({
           name: `${model.name} (${this.formatModelSize(model.size)})`,
@@ -300,6 +318,6 @@ export class ChatCLI {
     const sizes = ["B", "KB", "MB", "GB", "TB"];
     if (bytes === 0) return "0 B";
     const i = Math.floor(Math.log(bytes) / Math.log(1024));
-    return Math.round(bytes / Math.pow(1024, i) * 100) / 100 + " " + sizes[i];
+    return Math.round((bytes / Math.pow(1024, i)) * 100) / 100 + " " + sizes[i];
   }
 }

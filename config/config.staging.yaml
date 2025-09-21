@@ -9,31 +9,32 @@ server:
       port: 8080
       cors:
         enabled: true
-        allowed_origins: ["https://staging.yourdomain.com", "https://localhost:3000"]
-  
+        allowed_origins:
+          ["https://staging.yourdomain.com", "https://localhost:3000"]
+
   rate_limit:
     enabled: true
     strategy: "token_bucket"
-    requests: 500         # Medium limits for staging
+    requests: 500 # Medium limits for staging
     window: "1m"
     burst_limit: 25
 
 database:
   type: "postgres"
-  dsn: ""               # Set via MCP_DATABASE_DSN environment variable
+  dsn: "" # Set via MCP_DATABASE_DSN environment variable
   max_open_conns: 50
   max_idle_conns: 5
   max_lifetime: "5m"
-  auto_migrate: true    # Allow auto-migration in staging
+  auto_migrate: true # Allow auto-migration in staging
 
 whatsapp:
-  provider: "business_api"  # Use real API in staging
-  
+  provider: "business_api" # Use real API in staging
+
   rate_limit:
     enabled: true
-    requests: 40          # Lower limits for staging (half of production)
+    requests: 40 # Lower limits for staging (half of production)
     window: "1m"
-  
+
   features:
     media_messages: true
     template_messages: true
@@ -43,18 +44,18 @@ whatsapp:
     message_history: true
 
 logging:
-  level: "debug"          # More verbose logging in staging
+  level: "debug" # More verbose logging in staging
   format: "json"
   output: ["console", "file"]
   structured: true
-  
+
   file:
     path: "/var/log/mcp-server/staging-mcp-server.log"
     max_size: 200
     max_backups: 5
     max_age: 30
     compress: true
-  
+
   fields:
     service: "mcp-whatsapp-server"
     version: "1.0.0"
@@ -64,23 +65,23 @@ security:
   authentication:
     enabled: true
     provider: "jwt"
-    token_ttl: "24h"      # Longer tokens for easier testing
+    token_ttl: "24h" # Longer tokens for easier testing
     refresh_ttl: "168h"
-  
+
   authorization:
     enabled: true
     model: "rbac"
-  
+
   api_keys:
     enabled: true
-    rotation: false       # Disable rotation in staging for stability
+    rotation: false # Disable rotation in staging for stability
 
 metrics:
   enabled: true
   provider: "prometheus"
   address: ":9090"
   path: "/metrics"
-  
+
   labels:
     service: "mcp-whatsapp-server"
     version: "1.0.0"
@@ -91,6 +92,6 @@ features:
   health_checks: true
   metrics: true
   tracing: true
-  profiling: true         # Enable profiling for performance testing
+  profiling: true # Enable profiling for performance testing
   hot_reload: false
-  experimental_api: true  # Test experimental features in staging
+  experimental_api: true # Test experimental features in staging
