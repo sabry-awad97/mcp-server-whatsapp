@@ -14,9 +14,10 @@ type WhatsAppToolsRegistry struct {
 	whatsappService WhatsAppService
 }
 
-// WhatsAppService interface for WhatsApp operations
+// WhatsAppService defines the interface for WhatsApp operations
 type WhatsAppService interface {
 	SendMessage(ctx context.Context, phoneNumber, message string) error
+	SendBulkMessages(ctx context.Context, recipients []BulkRecipient) (*BulkMessageResult, error)
 	GetContacts(ctx context.Context) ([]Contact, error)
 	GetChats(ctx context.Context, limit int) ([]Chat, error)
 	GetChatHistory(ctx context.Context, chatID string, limit int) ([]Message, error)
@@ -74,6 +75,35 @@ type ConnectionStatus struct {
 	LastSeen    time.Time `json:"last_seen"`
 }
 
+// BulkRecipient represents a recipient for bulk messaging
+type BulkRecipient struct {
+	PhoneNumber string            `json:"phone_number"`
+	Message     string            `json:"message"`
+	Variables   map[string]string `json:"variables,omitempty"` // For template substitution
+	Priority    string            `json:"priority,omitempty"`  // high, normal, low
+}
+
+// BulkMessageResult represents the result of a bulk messaging operation
+type BulkMessageResult struct {
+	TotalMessages  int                 `json:"total_messages"`
+	SuccessfulSent int                 `json:"successful_sent"`
+	Failed         int                 `json:"failed"`
+	Results        []BulkMessageStatus `json:"results"`
+	ProcessingTime time.Duration       `json:"processing_time"`
+	RateLimitHits  int                 `json:"rate_limit_hits"`
+	EstimatedCost  float64             `json:"estimated_cost,omitempty"`
+}
+
+// BulkMessageStatus represents the status of an individual message in bulk operation
+type BulkMessageStatus struct {
+	PhoneNumber string    `json:"phone_number"`
+	MessageID   string    `json:"message_id,omitempty"`
+	Status      string    `json:"status"` // sent, failed, pending, rate_limited
+	Error       string    `json:"error,omitempty"`
+	SentAt      time.Time `json:"sent_at,omitempty"`
+	RetryCount  int       `json:"retry_count"`
+}
+
 // NewWhatsAppToolsRegistry creates a new WhatsApp tools registry
 func NewWhatsAppToolsRegistry(whatsappService WhatsAppService) *WhatsAppToolsRegistry {
 	return &WhatsAppToolsRegistry{
@@ -85,6 +115,7 @@ func NewWhatsAppToolsRegistry(whatsappService WhatsAppService) *WhatsAppToolsReg
 func (r *WhatsAppToolsRegistry) GetTools() []*entities.ToolDefinition {
 	return []*entities.ToolDefinition{
 		r.getSendMessageTool(),
+		r.getSendBulkMessagesTool(),
 		r.getGetContactsTool(),
 		r.getGetChatsTool(),
 		r.getGetChatHistoryTool(),
@@ -152,6 +183,150 @@ func (r *WhatsAppToolsRegistry) getSendMessageTool() *entities.ToolDefinition {
 				},
 			},
 		},
+	}
+}
+
+// getSendBulkMessagesTool returns the send bulk messages tool definition
+func (r *WhatsAppToolsRegistry) getSendBulkMessagesTool() *entities.ToolDefinition {
+	return &entities.ToolDefinition{
+		ID:          "whatsapp_send_bulk_messages",
+		Name:        "send_bulk_messages",
+		Description: "Send messages to multiple WhatsApp contacts in bulk with rate limiting and progress tracking",
+		InputSchema: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"recipients": map[string]interface{}{
+					"type":        "array",
+					"description": "List of recipients with their phone numbers and messages",
+					"items": map[string]interface{}{
+						"type": "object",
+						"properties": map[string]interface{}{
+							"phone_number": map[string]interface{}{
+								"type":        "string",
+								"description": "Recipient's phone number in international format (e.g., +1234567890)",
+								"pattern":     "^\\+[1-9]\\d{1,14}$",
+							},
+							"message": map[string]interface{}{
+								"type":        "string",
+								"description": "Message text to send to this recipient",
+								"maxLength":   4096,
+							},
+							"variables": map[string]interface{}{
+								"type":        "object",
+								"description": "Variables for message template substitution (optional)",
+								"additionalProperties": map[string]interface{}{
+									"type": "string",
+								},
+							},
+							"priority": map[string]interface{}{
+								"type":        "string",
+								"description": "Message priority level",
+								"enum":        []string{"high", "normal", "low"},
+								"default":     "normal",
+							},
+						},
+						"required": []string{"phone_number", "message"},
+					},
+					"minItems": 1,
+					"maxItems": 1000, // Reasonable limit for bulk operations
+				},
+				"batch_size": map[string]interface{}{
+					"type":        "integer",
+					"description": "Number of messages to process in each batch (optional)",
+					"minimum":     1,
+					"maximum":     100,
+					"default":     10,
+				},
+				"delay_between_batches": map[string]interface{}{
+					"type":        "integer",
+					"description": "Delay in milliseconds between batches (optional)",
+					"minimum":     0,
+					"maximum":     60000,
+					"default":     1000,
+				},
+				"retry_failed": map[string]interface{}{
+					"type":        "boolean",
+					"description": "Whether to retry failed messages (optional)",
+					"default":     true,
+				},
+				"max_retries": map[string]interface{}{
+					"type":        "integer",
+					"description": "Maximum number of retries for failed messages (optional)",
+					"minimum":     0,
+					"maximum":     5,
+					"default":     2,
+				},
+			},
+			"required": []string{"recipients"},
+		},
+		OutputSchema: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"total_messages": map[string]interface{}{
+					"type":        "integer",
+					"description": "Total number of messages processed",
+				},
+				"successful_sent": map[string]interface{}{
+					"type":        "integer",
+					"description": "Number of messages sent successfully",
+				},
+				"failed": map[string]interface{}{
+					"type":        "integer",
+					"description": "Number of messages that failed to send",
+				},
+				"rate_limit_hits": map[string]interface{}{
+					"type":        "integer",
+					"description": "Number of times rate limit was hit",
+				},
+				"processing_time": map[string]interface{}{
+					"type":        "string",
+					"description": "Total processing time",
+				},
+				"estimated_cost": map[string]interface{}{
+					"type":        "number",
+					"description": "Estimated cost for the bulk operation",
+				},
+				"results": map[string]interface{}{
+					"type":        "array",
+					"description": "Detailed results for each message",
+					"items": map[string]interface{}{
+						"type": "object",
+						"properties": map[string]interface{}{
+							"phone_number": map[string]interface{}{
+								"type":        "string",
+								"description": "Recipient's phone number",
+							},
+							"message_id": map[string]interface{}{
+								"type":        "string",
+								"description": "Message ID if sent successfully",
+							},
+							"status": map[string]interface{}{
+								"type":        "string",
+								"description": "Message status",
+								"enum":        []string{"sent", "failed", "pending", "rate_limited"},
+							},
+							"error": map[string]interface{}{
+								"type":        "string",
+								"description": "Error message if failed",
+							},
+							"sent_at": map[string]interface{}{
+								"type":        "string",
+								"description": "Timestamp when message was sent",
+								"format":      "date-time",
+							},
+							"retry_count": map[string]interface{}{
+								"type":        "integer",
+								"description": "Number of retry attempts",
+							},
+						},
+					},
+				},
+			},
+		},
+		Category:  "messaging",
+		Tags:      []string{"whatsapp", "bulk", "messaging", "batch"},
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
 	}
 }
 
@@ -449,6 +624,116 @@ func (r *WhatsAppToolsRegistry) SendMessageHandler(ctx context.Context, params m
 	}, nil
 }
 
+// SendBulkMessagesHandler handles the send bulk messages tool
+func (r *WhatsAppToolsRegistry) SendBulkMessagesHandler(ctx context.Context, params map[string]any) (any, error) {
+	// Extract recipients from parameters
+	recipientsRaw, ok := params["recipients"]
+	if !ok {
+		return nil, fmt.Errorf("recipients parameter is required")
+	}
+
+	recipientsList, ok := recipientsRaw.([]interface{})
+	if !ok {
+		return nil, fmt.Errorf("recipients must be an array")
+	}
+
+	// Convert to BulkRecipient structs
+	recipients := make([]BulkRecipient, len(recipientsList))
+	for i, recipientRaw := range recipientsList {
+		recipientMap, ok := recipientRaw.(map[string]interface{})
+		if !ok {
+			return nil, fmt.Errorf("recipient %d must be an object", i)
+		}
+
+		phoneNumber, ok := recipientMap["phone_number"].(string)
+		if !ok {
+			return nil, fmt.Errorf("recipient %d: phone_number is required and must be a string", i)
+		}
+
+		message, ok := recipientMap["message"].(string)
+		if !ok {
+			return nil, fmt.Errorf("recipient %d: message is required and must be a string", i)
+		}
+
+		recipient := BulkRecipient{
+			PhoneNumber: phoneNumber,
+			Message:     message,
+		}
+
+		// Optional variables
+		if variables, exists := recipientMap["variables"]; exists {
+			if variablesMap, ok := variables.(map[string]interface{}); ok {
+				recipient.Variables = make(map[string]string)
+				for k, v := range variablesMap {
+					if strVal, ok := v.(string); ok {
+						recipient.Variables[k] = strVal
+					}
+				}
+			}
+		}
+
+		// Optional priority
+		if priority, exists := recipientMap["priority"]; exists {
+			if priorityStr, ok := priority.(string); ok {
+				recipient.Priority = priorityStr
+			}
+		}
+
+		recipients[i] = recipient
+	}
+
+	// Validate recipients
+	if len(recipients) == 0 {
+		return nil, fmt.Errorf("at least one recipient is required")
+	}
+
+	if len(recipients) > 1000 {
+		return nil, fmt.Errorf("maximum 1000 recipients allowed, got %d", len(recipients))
+	}
+
+	// Call the WhatsApp service
+	result, err := r.whatsappService.SendBulkMessages(ctx, recipients)
+	if err != nil {
+		return nil, fmt.Errorf("failed to send bulk messages: %w", err)
+	}
+
+	// Convert result to response format
+	response := map[string]any{
+		"total_messages":  result.TotalMessages,
+		"successful_sent": result.SuccessfulSent,
+		"failed":          result.Failed,
+		"rate_limit_hits": result.RateLimitHits,
+		"processing_time": result.ProcessingTime.String(),
+		"estimated_cost":  result.EstimatedCost,
+		"results":         make([]map[string]any, len(result.Results)),
+	}
+
+	// Convert individual results
+	for i, msgResult := range result.Results {
+		resultMap := map[string]any{
+			"phone_number": msgResult.PhoneNumber,
+			"status":       msgResult.Status,
+			"retry_count":  msgResult.RetryCount,
+		}
+
+		if msgResult.MessageID != "" {
+			resultMap["message_id"] = msgResult.MessageID
+		}
+
+		if msgResult.Error != "" {
+			resultMap["error"] = msgResult.Error
+		}
+
+		if !msgResult.SentAt.IsZero() {
+			resultMap["sent_at"] = msgResult.SentAt.Format(time.RFC3339)
+		}
+
+		response["results"].([]map[string]any)[i] = resultMap
+	}
+
+	return response, nil
+}
+
 // GetContactsHandler handles the get contacts tool
 func (r *WhatsAppToolsRegistry) GetContactsHandler(ctx context.Context, params map[string]any) (any, error) {
 	contacts, err := r.whatsappService.GetContacts(ctx)
@@ -577,6 +862,7 @@ func (r *WhatsAppToolsRegistry) SendMediaMessageHandler(ctx context.Context, par
 func (r *WhatsAppToolsRegistry) GetToolHandlers() map[string]ports.ToolHandler {
 	return map[string]ports.ToolHandler{
 		"send_message":          r.SendMessageHandler,
+		"send_bulk_messages":    r.SendBulkMessagesHandler,
 		"get_contacts":          r.GetContactsHandler,
 		"get_chats":             r.GetChatsHandler,
 		"get_chat_history":      r.GetChatHistoryHandler,

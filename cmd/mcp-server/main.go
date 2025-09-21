@@ -455,6 +455,62 @@ func (m *MockWhatsAppService) SendMediaMessage(ctx context.Context, phoneNumber,
 	return nil
 }
 
+func (m *MockWhatsAppService) SendBulkMessages(ctx context.Context, recipients []tools.BulkRecipient) (*tools.BulkMessageResult, error) {
+	// Mock implementation for bulk messaging
+	startTime := time.Now()
+	results := make([]tools.BulkMessageStatus, len(recipients))
+
+	successCount := 0
+	failedCount := 0
+	rateLimitHits := 0
+
+	for i, recipient := range recipients {
+		// Simulate processing delay
+		time.Sleep(50 * time.Millisecond)
+
+		// Mock some failures and rate limits
+		var status string
+		var errorMsg string
+		messageID := ""
+
+		switch {
+		case i%20 == 0: // 5% rate limit simulation
+			status = "rate_limited"
+			errorMsg = "Rate limit exceeded, will retry"
+			rateLimitHits++
+		case i%15 == 0: // ~7% failure simulation
+			status = "failed"
+			errorMsg = "Invalid phone number format"
+			failedCount++
+		default:
+			status = "sent"
+			messageID = fmt.Sprintf("msg_%d_%d", time.Now().Unix(), i)
+			successCount++
+		}
+
+		results[i] = tools.BulkMessageStatus{
+			PhoneNumber: recipient.PhoneNumber,
+			MessageID:   messageID,
+			Status:      status,
+			Error:       errorMsg,
+			SentAt:      time.Now(),
+			RetryCount:  0,
+		}
+	}
+
+	processingTime := time.Since(startTime)
+
+	return &tools.BulkMessageResult{
+		TotalMessages:  len(recipients),
+		SuccessfulSent: successCount,
+		Failed:         failedCount,
+		Results:        results,
+		ProcessingTime: processingTime,
+		RateLimitHits:  rateLimitHits,
+		EstimatedCost:  float64(successCount) * 0.005, // Mock cost calculation
+	}, nil
+}
+
 // applyFlagOverrides applies command line flag overrides to the configuration
 func applyFlagOverrides(cfg *config.Config) {
 	if *transportType != "" {
