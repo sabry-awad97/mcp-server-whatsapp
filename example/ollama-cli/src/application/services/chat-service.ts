@@ -11,18 +11,18 @@ import {
   ChatMessage,
   Configuration,
 } from "../../domain/chat/entities.js";
-import type { Message, ChatError } from "../../domain/chat/types.js";
+import type { ChatError, Message } from "../../domain/chat/types.js";
 
 export interface IChatService {
   sendMessage(
     chat: Chat,
     message: string,
-    config: Configuration,
+    config: Configuration
   ): Promise<string>;
   streamMessage(
     chat: Chat,
     message: string,
-    config: Configuration,
+    config: Configuration
   ): AsyncIterable<string>;
   isModelAvailable(model: string): Promise<boolean>;
 }
@@ -33,7 +33,7 @@ export class OllamaChatService implements IChatService {
   async sendMessage(
     chat: Chat,
     message: string,
-    config: Configuration,
+    config: Configuration
   ): Promise<string> {
     try {
       const userMessage = ChatMessage.createUserMessage(message);
@@ -43,6 +43,7 @@ export class OllamaChatService implements IChatService {
 
       const { text } = await generateText({
         model: this.provider(config.model),
+        providerOptions: { ollama: { think: false } },
         messages,
         temperature: config.temperature,
         maxOutputTokens: config.maxTokens,
@@ -60,7 +61,7 @@ export class OllamaChatService implements IChatService {
   async *streamMessage(
     chat: Chat,
     message: string,
-    config: Configuration,
+    config: Configuration
   ): AsyncIterable<string> {
     try {
       const userMessage = ChatMessage.createUserMessage(message);
@@ -70,6 +71,7 @@ export class OllamaChatService implements IChatService {
 
       const { textStream } = streamText({
         model: this.provider(config.model),
+        providerOptions: { ollama: { think: false } },
         messages,
         temperature: config.temperature,
         maxOutputTokens: config.maxTokens,
@@ -92,6 +94,7 @@ export class OllamaChatService implements IChatService {
     try {
       await generateText({
         model: this.provider(model),
+        providerOptions: { ollama: { think: false } },
         messages: [{ role: "user", content: "test" }],
         maxOutputTokens: 1,
       });

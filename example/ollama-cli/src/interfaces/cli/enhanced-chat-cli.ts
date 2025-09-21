@@ -5,6 +5,7 @@
  */
 
 import { stepCountIs, streamText } from "ai";
+import inquirer from "inquirer";
 import { ollama } from "ollama-ai-provider-v2";
 import type { IChatService } from "../../application/services/chat-service.js";
 import type { IMCPService } from "../../application/services/mcp-service.js";
@@ -30,7 +31,7 @@ export class EnhancedChatCLI {
     private readonly chatService: IChatService,
     private readonly mcpService: IMCPService,
     private readonly inputHandler: IInputHandler,
-    private readonly outputFormatter: IEnhancedOutputFormatter,
+    private readonly outputFormatter: IEnhancedOutputFormatter
   ) {
     this.chat = Chat.create();
     this.config = Configuration.default();
@@ -44,26 +45,29 @@ export class EnhancedChatCLI {
     // Initialize MCP servers
     await this.initializeMCPServers();
 
-    // Check if Ollama is available
+    // Select model interactively
+    await this.selectModel();
+
+    // Check if selected model is available
     const isAvailable = await this.chatService.isModelAvailable(
-      this.config.model,
+      this.config.model
     );
     if (!isAvailable) {
       console.log(
         this.outputFormatter.formatError(
-          `Model '${this.config.model}' is not available. Make sure Ollama is running and the model is installed.`,
-        ),
+          `Model '${this.config.model}' is not available. Make sure Ollama is running and the model is installed.`
+        )
       );
       console.log(
         this.outputFormatter.formatInfo(
-          "You can still use the CLI, but AI responses may fail.",
-        ),
+          "You can still use the CLI, but AI responses may fail."
+        )
       );
     } else {
       console.log(
         this.outputFormatter.formatSuccess(
-          `Connected to Ollama with model: ${this.config.model}`,
-        ),
+          `Connected to Ollama with model: ${this.config.model}`
+        )
       );
     }
 
@@ -72,8 +76,8 @@ export class EnhancedChatCLI {
       console.log(
         this.outputFormatter.formatToolsSummary(
           this.toolMapping.toolMapping,
-          this.serverClients,
-        ),
+          this.serverClients
+        )
       );
     }
 
@@ -90,7 +94,7 @@ export class EnhancedChatCLI {
         }
       } catch (error) {
         console.log(
-          this.outputFormatter.formatError("An unexpected error occurred"),
+          this.outputFormatter.formatError("An unexpected error occurred")
         );
         console.error(error);
       }
@@ -102,30 +106,138 @@ export class EnhancedChatCLI {
   private async initializeMCPServers(): Promise<void> {
     try {
       console.log(
-        this.outputFormatter.formatInfo("Initializing MCP servers..."),
+        this.outputFormatter.formatInfo("Initializing MCP servers...")
       );
 
       const connectionResult = await this.mcpService.connectToServers(
-        this.mcpConfig,
+        this.mcpConfig
       );
       this.serverClients = connectionResult.serverClients;
 
       console.log(
-        this.outputFormatter.formatMCPConnectionResult(connectionResult),
+        this.outputFormatter.formatMCPConnectionResult(connectionResult)
       );
 
       if (connectionResult.connectedCount > 0) {
         this.toolMapping = this.mcpService.createToolMapping(
           connectionResult.serverClients,
-          connectionResult.allTools,
+          connectionResult.allTools
         );
       }
     } catch (error) {
       console.log(
-        this.outputFormatter.formatError("Failed to initialize MCP servers"),
+        this.outputFormatter.formatError("Failed to initialize MCP servers")
       );
       console.error(error);
     }
+  }
+
+  private async selectModel(): Promise<void> {
+    try {
+      console.log(
+        this.outputFormatter.formatInfo("Loading available models...")
+      );
+
+      // Get available models from Ollama
+      const availableModels = await this.getAvailableModels();
+
+      if (availableModels.length === 0) {
+        console.log(
+          this.outputFormatter.formatError(
+            "No models found. Make sure Ollama is running and has models installed."
+          )
+        );
+        console.log(
+          this.outputFormatter.formatInfo(
+            "Install a model with: ollama pull llama3.2"
+          )
+        );
+        return;
+      }
+
+      // Show current model if it exists in the list
+      const currentModelIndex = availableModels.findIndex(
+        (model) => model.value === this.config.model
+      );
+
+      const { selectedModel } = await inquirer.prompt([
+        {
+          type: "list",
+          name: "selectedModel",
+          message: "🤖 Select an AI model:",
+          choices: availableModels,
+          default: currentModelIndex >= 0 ? currentModelIndex : 0,
+          pageSize: 10,
+        },
+      ]);
+
+      // Update configuration with selected model
+      this.config = Configuration.withModel(selectedModel);
+
+      console.log(this.outputFormatter.formatModelSelection(selectedModel));
+    } catch (error) {
+      console.log(this.outputFormatter.formatError("Failed to load models"));
+      console.log(
+        this.outputFormatter.formatInfo(
+          `Using default model: ${this.config.model}`
+        )
+      );
+    }
+  }
+
+  private async getAvailableModels(): Promise<
+    Array<{ name: string; value: string }>
+  > {
+    try {
+      // Try to get models from Ollama API
+      const response = await fetch("http://localhost:11434/api/tags");
+      if (!response.ok) {
+        throw new Error("Failed to fetch models");
+      }
+
+      const data = (await response.json()) as {
+        models?: Array<{ name: string; size: number }>;
+      };
+      const models = data.models || [];
+
+      return models
+        .filter((model: any) => {
+          const modelName = model.name.toLowerCase();
+          // Filter out embedding models and other non-chat models
+          return (
+            !modelName.includes("embed") &&
+            !modelName.includes("bge") &&
+            !modelName.includes("mxbai")
+          );
+        })
+        .map((model: any) => ({
+          name: `${model.name} (${this.formatModelSize(model.size)})`,
+          value: model.name,
+        }));
+    } catch (error) {
+      // Fallback to common models if API fails
+      console.log(
+        this.outputFormatter.formatInfo(
+          "Could not fetch models from Ollama API, using common models list"
+        )
+      );
+      return [
+        { name: "llama3.2 (Recommended)", value: "llama3.2" },
+        { name: "llama3.1", value: "llama3.1" },
+        { name: "llama3", value: "llama3" },
+        { name: "codellama", value: "codellama" },
+        { name: "mistral", value: "mistral" },
+        { name: "phi3", value: "phi3" },
+        { name: "gemma2", value: "gemma2" },
+      ];
+    }
+  }
+
+  private formatModelSize(bytes: number): string {
+    const sizes = ["B", "KB", "MB", "GB", "TB"];
+    if (bytes === 0) return "0 B";
+    const i = Math.floor(Math.log(bytes) / Math.log(1024));
+    return Math.round((bytes / Math.pow(1024, i)) * 100) / 100 + " " + sizes[i];
   }
 
   private async handleCommand(input: string): Promise<void> {
@@ -160,11 +272,11 @@ export class EnhancedChatCLI {
       case "list-tools":
         if (this.toolMapping) {
           console.log(
-            this.outputFormatter.formatToolsList(this.toolMapping.toolMapping),
+            this.outputFormatter.formatToolsList(this.toolMapping.toolMapping)
           );
         } else {
           console.log(
-            this.outputFormatter.formatInfo("No MCP tools available"),
+            this.outputFormatter.formatInfo("No MCP tools available")
           );
         }
         break;
@@ -172,11 +284,11 @@ export class EnhancedChatCLI {
       case "list-servers":
         if (this.serverClients.length > 0) {
           console.log(
-            this.outputFormatter.formatServersList(this.serverClients),
+            this.outputFormatter.formatServersList(this.serverClients)
           );
         } else {
           console.log(
-            this.outputFormatter.formatInfo("No MCP servers connected"),
+            this.outputFormatter.formatInfo("No MCP servers connected")
           );
         }
         break;
@@ -193,12 +305,12 @@ export class EnhancedChatCLI {
 
       default:
         console.log(
-          this.outputFormatter.formatError(`Unknown command: /${command}`),
+          this.outputFormatter.formatError(`Unknown command: /${command}`)
         );
         console.log(
           this.outputFormatter.formatInfo(
-            "Type /help to see available commands",
-          ),
+            "Type /help to see available commands"
+          )
         );
     }
   }
@@ -206,33 +318,33 @@ export class EnhancedChatCLI {
   private async handleModelCommand(args: string[]): Promise<void> {
     if (args.length === 0) {
       console.log(
-        this.outputFormatter.formatInfo(`Current model: ${this.config.model}`),
+        this.outputFormatter.formatInfo(`Current model: ${this.config.model}`)
       );
     } else {
       const newModel = args[0];
       if (!newModel) {
         console.log(
-          this.outputFormatter.formatError("Model name cannot be empty"),
+          this.outputFormatter.formatError("Model name cannot be empty")
         );
         return;
       }
       console.log(
         this.outputFormatter.formatInfo(
-          `Checking model availability: ${newModel}`,
-        ),
+          `Checking model availability: ${newModel}`
+        )
       );
 
       const isAvailable = await this.chatService.isModelAvailable(newModel);
       if (isAvailable) {
         this.config = Configuration.withModel(newModel);
         console.log(
-          this.outputFormatter.formatSuccess(`Model changed to: ${newModel}`),
+          this.outputFormatter.formatSuccess(`Model changed to: ${newModel}`)
         );
       } else {
         console.log(
           this.outputFormatter.formatError(
-            `Model '${newModel}' is not available`,
-          ),
+            `Model '${newModel}' is not available`
+          )
         );
       }
     }
@@ -273,14 +385,13 @@ export class EnhancedChatCLI {
 
       const result = streamText({
         model: ollama(this.config.model),
-        providerOptions: { ollama: { think: true } },
         messages,
         tools: this.toolMapping?.aiTools || {},
         stopWhen: stepCountIs(5),
         onStepFinish: async ({ toolResults }) => {
           if (toolResults.length) {
             console.log(
-              "\n" + this.outputFormatter.formatToolResult(toolResults),
+              "\n" + this.outputFormatter.formatToolResult(toolResults)
             );
           }
         },
@@ -316,28 +427,28 @@ export class EnhancedChatCLI {
         });
       } else {
         console.log(
-          "\r\x1b[K" + this.outputFormatter.formatError("No response received"),
+          "\r\x1b[K" + this.outputFormatter.formatError("No response received")
         );
       }
     } catch (error: any) {
       console.log(
         "\r\x1b[K" +
           this.outputFormatter.formatError(
-            error.message || "Failed to get AI response",
-          ),
+            error.message || "Failed to get AI response"
+          )
       );
 
       if (error.code === "CONNECTION_ERROR") {
         console.log(
           this.outputFormatter.formatInfo(
-            "Make sure Ollama is running: ollama serve",
-          ),
+            "Make sure Ollama is running: ollama serve"
+          )
         );
       } else if (error.code === "MODEL_ERROR") {
         console.log(
           this.outputFormatter.formatInfo(
-            `Try installing the model: ollama pull ${this.config.model}`,
-          ),
+            `Try installing the model: ollama pull ${this.config.model}`
+          )
         );
       }
     }
@@ -346,7 +457,7 @@ export class EnhancedChatCLI {
   private async cleanup(): Promise<void> {
     if (this.serverClients.length > 0) {
       console.log(
-        this.outputFormatter.formatInfo("Disconnecting MCP servers..."),
+        this.outputFormatter.formatInfo("Disconnecting MCP servers...")
       );
       await this.mcpService.disconnectServers(this.serverClients);
     }
