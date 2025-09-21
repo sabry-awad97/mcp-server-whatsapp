@@ -369,9 +369,25 @@ export class EnhancedChatCLI {
       // Show thinking indicator
       process.stdout.write(this.outputFormatter.formatThinking());
 
-      // Prepare messages for AI
+      // Prepare messages for AI with system prompt
+      const systemPrompt = {
+        role: "system" as const,
+        content: `You are a helpful AI assistant. You have access to tools, but only use them when specifically needed.
+
+For simple greetings like "hi", "hello", or general conversation, just respond naturally without using any tools.
+
+Only use tools when the user explicitly asks for something that requires them, such as:
+- Time conversions or timezone queries
+- File operations  
+- Data lookups
+- Specific calculations
+
+Respond conversationally and helpfully.`,
+      };
+
       const userMessage = { role: "user" as const, content: input };
       const messages = [
+        systemPrompt,
         ...this.chat.messages.map((m) => ({
           role: m.role as "user" | "assistant" | "system",
           content: m.content,
