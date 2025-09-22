@@ -17,18 +17,21 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/sabry-awad97/mcp-server-whatsapp/internal/domain/entities"
+	"github.com/sabry-awad97/mcp-server-whatsapp/internal/domain/ports"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/qr"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/tools"
 )
 
 // WhatsmeowClient wraps the whatsmeow client with our interface
 type WhatsmeowClient struct {
-	client    *whatsmeow.Client
-	logger    zerolog.Logger
-	container *sqlstore.Container
-	device    *store.Device
-	connected bool
-	qrService *qr.QRService
+	client      *whatsmeow.Client
+	logger      zerolog.Logger
+	container   *sqlstore.Container
+	device      *store.Device
+	connected   bool
+	qrService   *qr.QRService
+	messageRepo ports.MessageRepository
 }
 
 // WhatsmeowConfig holds configuration for the WhatsApp client
@@ -41,7 +44,7 @@ type WhatsmeowConfig struct {
 }
 
 // NewWhatsmeowClient creates a new WhatsApp client using whatsmeow
-func NewWhatsmeowClient(config WhatsmeowConfig, logger zerolog.Logger) (*WhatsmeowClient, error) {
+func NewWhatsmeowClient(config WhatsmeowConfig, logger zerolog.Logger, messageRepo ports.MessageRepository) (*WhatsmeowClient, error) {
 	// Open SQLite database for storing session data with foreign keys enabled
 	db, err := sql.Open("sqlite3", config.DatabasePath+"?_foreign_keys=on")
 	if err != nil {
@@ -78,12 +81,13 @@ func NewWhatsmeowClient(config WhatsmeowConfig, logger zerolog.Logger) (*Whatsme
 	qrService := qr.NewQRService(qrConfig, logger)
 
 	whatsmeowClient := &WhatsmeowClient{
-		client:    client,
-		logger:    logger,
-		container: container,
-		device:    deviceStore,
-		connected: false,
-		qrService: qrService,
+		client:      client,
+		logger:      logger,
+		container:   container,
+		device:      deviceStore,
+		connected:   false,
+		qrService:   qrService,
+		messageRepo: messageRepo,
 	}
 
 	// Set up event handlers
@@ -569,6 +573,62 @@ func (w *WhatsmeowClient) handleIncomingMessage(evt *events.Message) {
 		Str("from", evt.Info.Sender.String()).
 		Str("message_id", evt.Info.ID).
 		Msg("Received message")
+
+	// Store message in database
+	if w.messageRepo != nil {
+		ctx := context.Background()
+
+		// Save or update contact
+		contact := &entities.Contact{
+			JID:         evt.Info.Sender.String(),
+			PhoneNumber: evt.Info.Sender.User,
+			Name:        evt.Info.PushName,
+			PushName:    evt.Info.PushName,
+		}
+		if err := w.messageRepo.SaveContact(ctx, contact); err != nil {
+			w.logger.Error().Err(err).Msg("Failed to save contact")
+		}
+
+		// Save or update chat
+		chat := &entities.Chat{
+			JID:          evt.Info.Chat.String(),
+			Type:         w.getChatType(evt.Info.Chat),
+			LastActivity: evt.Info.Timestamp,
+		}
+		if err := w.messageRepo.SaveChat(ctx, chat); err != nil {
+			w.logger.Error().Err(err).Msg("Failed to save chat")
+		}
+
+		// Create message entity
+		message := &entities.Message{
+			MessageID: evt.Info.ID,
+			ChatID:    evt.Info.Chat.String(),
+			FromJID:   evt.Info.Sender.String(),
+			ToJID:     w.client.Store.ID.String(),
+			Direction: entities.MessageDirectionInbound,
+			Type:      w.getMessageType(evt.Message),
+			Status:    entities.MessageStatusDelivered,
+			Content:   w.extractMessageContent(evt.Message),
+			Timestamp: evt.Info.Timestamp,
+		}
+
+		// Handle media messages
+		if mediaURL, mediaType, mediaSize := w.extractMediaInfo(evt.Message); mediaURL != "" {
+			message.MediaURL = mediaURL
+			message.MediaType = mediaType
+			message.MediaSize = mediaSize
+		}
+
+		// Save message
+		if err := w.messageRepo.SaveMessage(ctx, message); err != nil {
+			w.logger.Error().Err(err).Msg("Failed to save message")
+		}
+
+		// Update chat last activity
+		if err := w.messageRepo.UpdateChatLastActivity(ctx, evt.Info.Chat.String(), message.Content, evt.Info.Timestamp); err != nil {
+			w.logger.Error().Err(err).Msg("Failed to update chat last activity")
+		}
+	}
 }
 
 func (w *WhatsmeowClient) handleMessageReceipt(evt *events.Receipt) {
@@ -583,4 +643,103 @@ func (w *WhatsmeowClient) handlePresenceUpdate(evt *events.ChatPresence) {
 		Str("chat", evt.MessageSource.Chat.String()).
 		Str("presence", string(evt.State)).
 		Msg("Presence update")
+}
+
+// Helper methods for message processing
+
+func (w *WhatsmeowClient) getChatType(chatJID types.JID) string {
+	if chatJID.Server == types.GroupServer {
+		return "group"
+	} else if chatJID.Server == types.BroadcastServer {
+		return "broadcast"
+	}
+	return "individual"
+}
+
+func (w *WhatsmeowClient) getMessageType(msg *waE2E.Message) entities.MessageType {
+	switch {
+	case msg.GetConversation() != "":
+		return entities.MessageTypeText
+	case msg.GetExtendedTextMessage() != nil:
+		return entities.MessageTypeText
+	case msg.GetImageMessage() != nil:
+		return entities.MessageTypeImage
+	case msg.GetAudioMessage() != nil:
+		return entities.MessageTypeAudio
+	case msg.GetVideoMessage() != nil:
+		return entities.MessageTypeVideo
+	case msg.GetDocumentMessage() != nil:
+		return entities.MessageTypeDocument
+	case msg.GetStickerMessage() != nil:
+		return entities.MessageTypeSticker
+	case msg.GetLocationMessage() != nil:
+		return entities.MessageTypeLocation
+	case msg.GetContactMessage() != nil:
+		return entities.MessageTypeContact
+	case msg.GetTemplateMessage() != nil:
+		return entities.MessageTypeTemplate
+	case msg.GetInteractiveMessage() != nil:
+		return entities.MessageTypeInteractive
+	default:
+		return entities.MessageTypeText
+	}
+}
+
+func (w *WhatsmeowClient) extractMessageContent(msg *waE2E.Message) string {
+	switch {
+	case msg.GetConversation() != "":
+		return msg.GetConversation()
+	case msg.GetExtendedTextMessage() != nil:
+		return msg.GetExtendedTextMessage().GetText()
+	case msg.GetImageMessage() != nil:
+		caption := msg.GetImageMessage().GetCaption()
+		if caption != "" {
+			return caption
+		}
+		return "[Image]"
+	case msg.GetAudioMessage() != nil:
+		return "[Audio]"
+	case msg.GetVideoMessage() != nil:
+		caption := msg.GetVideoMessage().GetCaption()
+		if caption != "" {
+			return caption
+		}
+		return "[Video]"
+	case msg.GetDocumentMessage() != nil:
+		fileName := msg.GetDocumentMessage().GetFileName()
+		if fileName != "" {
+			return "[Document: " + fileName + "]"
+		}
+		return "[Document]"
+	case msg.GetStickerMessage() != nil:
+		return "[Sticker]"
+	case msg.GetLocationMessage() != nil:
+		return "[Location]"
+	case msg.GetContactMessage() != nil:
+		return "[Contact]"
+	default:
+		return "[Unknown message type]"
+	}
+}
+
+func (w *WhatsmeowClient) extractMediaInfo(msg *waE2E.Message) (mediaURL, mediaType string, mediaSize int64) {
+	switch {
+	case msg.GetImageMessage() != nil:
+		img := msg.GetImageMessage()
+		return img.GetURL(), img.GetMimetype(), int64(img.GetFileLength())
+	case msg.GetAudioMessage() != nil:
+		audio := msg.GetAudioMessage()
+		return audio.GetURL(), audio.GetMimetype(), int64(audio.GetFileLength())
+	case msg.GetVideoMessage() != nil:
+		video := msg.GetVideoMessage()
+		return video.GetURL(), video.GetMimetype(), int64(video.GetFileLength())
+	case msg.GetDocumentMessage() != nil:
+		doc := msg.GetDocumentMessage()
+		return doc.GetURL(), doc.GetMimetype(), int64(doc.GetFileLength())
+	case msg.GetStickerMessage() != nil:
+		sticker := msg.GetStickerMessage()
+		return sticker.GetURL(), sticker.GetMimetype(), int64(sticker.GetFileLength())
+	default:
+		return "", "", 0
+	}
 }

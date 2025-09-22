@@ -12,6 +12,7 @@ import (
 // WhatsAppToolsRegistry provides WhatsApp-specific MCP tools
 type WhatsAppToolsRegistry struct {
 	whatsappService WhatsAppService
+	messageRepo     ports.MessageRepository
 }
 
 // WhatsAppService defines the interface for WhatsApp operations
@@ -108,19 +109,19 @@ type BulkMessageStatus struct {
 
 // MessageStatus represents the detailed status of a WhatsApp message
 type MessageStatus struct {
-	MessageID     string                 `json:"message_id"`
-	Status        string                 `json:"status"` // sent, delivered, read, failed, pending
-	PhoneNumber   string                 `json:"phone_number"`
-	SentAt        time.Time              `json:"sent_at,omitempty"`
-	DeliveredAt   time.Time              `json:"delivered_at,omitempty"`
-	ReadAt        time.Time              `json:"read_at,omitempty"`
-	FailedAt      time.Time              `json:"failed_at,omitempty"`
-	Error         string                 `json:"error,omitempty"`
-	MessageType   string                 `json:"message_type"`   // text, image, audio, video, document
-	MessageLength int                    `json:"message_length"` // character count for text messages
+	MessageID     string         `json:"message_id"`
+	Status        string         `json:"status"` // sent, delivered, read, failed, pending
+	PhoneNumber   string         `json:"phone_number"`
+	SentAt        time.Time      `json:"sent_at,omitempty"`
+	DeliveredAt   time.Time      `json:"delivered_at,omitempty"`
+	ReadAt        time.Time      `json:"read_at,omitempty"`
+	FailedAt      time.Time      `json:"failed_at,omitempty"`
+	Error         string         `json:"error,omitempty"`
+	MessageType   string         `json:"message_type"`   // text, image, audio, video, document
+	MessageLength int            `json:"message_length"` // character count for text messages
 	Metadata      map[string]any `json:"metadata,omitempty"`
-	ReadReceipts  []ReadReceipt          `json:"read_receipts,omitempty"`
-	DeliveryInfo  *DeliveryInfo          `json:"delivery_info,omitempty"`
+	ReadReceipts  []ReadReceipt  `json:"read_receipts,omitempty"`
+	DeliveryInfo  *DeliveryInfo  `json:"delivery_info,omitempty"`
 }
 
 // ReadReceipt represents a read receipt for a message
@@ -132,19 +133,20 @@ type ReadReceipt struct {
 
 // DeliveryInfo represents detailed delivery information
 type DeliveryInfo struct {
-	Attempts      int                    `json:"attempts"`
-	LastAttemptAt time.Time              `json:"last_attempt_at,omitempty"`
-	NextRetryAt   time.Time              `json:"next_retry_at,omitempty"`
-	RetryCount    int                    `json:"retry_count"`
-	Cost          float64                `json:"cost,omitempty"`
-	Provider      string                 `json:"provider,omitempty"`
+	Attempts      int            `json:"attempts"`
+	LastAttemptAt time.Time      `json:"last_attempt_at,omitempty"`
+	NextRetryAt   time.Time      `json:"next_retry_at,omitempty"`
+	RetryCount    int            `json:"retry_count"`
+	Cost          float64        `json:"cost,omitempty"`
+	Provider      string         `json:"provider,omitempty"`
 	NetworkInfo   map[string]any `json:"network_info,omitempty"`
 }
 
 // NewWhatsAppToolsRegistry creates a new WhatsApp tools registry
-func NewWhatsAppToolsRegistry(whatsappService WhatsAppService) *WhatsAppToolsRegistry {
+func NewWhatsAppToolsRegistry(whatsappService WhatsAppService, messageRepo ports.MessageRepository) *WhatsAppToolsRegistry {
 	return &WhatsAppToolsRegistry{
 		whatsappService: whatsappService,
+		messageRepo:     messageRepo,
 	}
 }
 
@@ -160,6 +162,9 @@ func (r *WhatsAppToolsRegistry) GetTools() []*entities.ToolDefinition {
 		r.getConnectionStatusTool(),
 		r.getCreateGroupTool(),
 		r.getSendMediaMessageTool(),
+		r.getSearchMessagesTool(),
+		r.getMessageStatsTool(),
+		r.getDeleteMessageTool(),
 	}
 }
 
@@ -1162,6 +1167,171 @@ func (r *WhatsAppToolsRegistry) SendMediaMessageHandler(ctx context.Context, par
 	}, nil
 }
 
+// getSearchMessagesTool returns the search messages tool definition
+func (r *WhatsAppToolsRegistry) getSearchMessagesTool() *entities.ToolDefinition {
+	return &entities.ToolDefinition{
+		ID:          "whatsapp_search_messages",
+		Name:        "search_messages",
+		Description: "Search for messages in chat history",
+		Version:     "1.0.0",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"query": map[string]any{
+					"type":        "string",
+					"description": "Search query to find in message content",
+				},
+				"chat_id": map[string]any{
+					"type":        "string",
+					"description": "Optional chat ID to search within specific chat",
+				},
+				"limit": map[string]any{
+					"type":        "integer",
+					"description": "Maximum number of messages to return (default: 20)",
+					"default":     20,
+				},
+				"offset": map[string]any{
+					"type":        "integer",
+					"description": "Number of messages to skip (default: 0)",
+					"default":     0,
+				},
+			},
+			"required": []string{"query"},
+		},
+	}
+}
+
+// getMessageStatsTool returns the message statistics tool definition
+func (r *WhatsAppToolsRegistry) getMessageStatsTool() *entities.ToolDefinition {
+	return &entities.ToolDefinition{
+		ID:          "whatsapp_message_stats",
+		Name:        "get_message_stats",
+		Description: "Get message statistics for a chat",
+		Version:     "1.0.0",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"chat_id": map[string]any{
+					"type":        "string",
+					"description": "Chat ID to get statistics for",
+				},
+				"days": map[string]any{
+					"type":        "integer",
+					"description": "Number of days to analyze (default: 30)",
+					"default":     30,
+				},
+			},
+			"required": []string{"chat_id"},
+		},
+	}
+}
+
+// getDeleteMessageTool returns the delete message tool definition
+func (r *WhatsAppToolsRegistry) getDeleteMessageTool() *entities.ToolDefinition {
+	return &entities.ToolDefinition{
+		ID:          "whatsapp_delete_message",
+		Name:        "delete_message",
+		Description: "Delete a message from chat history",
+		Version:     "1.0.0",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"message_id": map[string]any{
+					"type":        "string",
+					"description": "ID of the message to delete",
+				},
+			},
+			"required": []string{"message_id"},
+		},
+	}
+}
+
+// SearchMessagesHandler handles the search messages tool
+func (r *WhatsAppToolsRegistry) SearchMessagesHandler(ctx context.Context, params map[string]any) (any, error) {
+	if r.messageRepo == nil {
+		return nil, fmt.Errorf("message repository not available")
+	}
+
+	query, ok := params["query"].(string)
+	if !ok {
+		return nil, fmt.Errorf("query is required and must be a string")
+	}
+
+	chatID := ""
+	if c, ok := params["chat_id"].(string); ok {
+		chatID = c
+	}
+
+	limit := 20
+	if l, ok := params["limit"].(float64); ok {
+		limit = int(l)
+	}
+
+	offset := 0
+	if o, ok := params["offset"].(float64); ok {
+		offset = int(o)
+	}
+
+	messages, err := r.messageRepo.SearchMessages(ctx, query, chatID, limit, offset)
+	if err != nil {
+		return nil, fmt.Errorf("failed to search messages: %w", err)
+	}
+
+	return map[string]any{
+		"messages": messages,
+		"count":    len(messages),
+		"query":    query,
+		"chat_id":  chatID,
+	}, nil
+}
+
+// GetMessageStatsHandler handles the get message stats tool
+func (r *WhatsAppToolsRegistry) GetMessageStatsHandler(ctx context.Context, params map[string]any) (any, error) {
+	if r.messageRepo == nil {
+		return nil, fmt.Errorf("message repository not available")
+	}
+
+	chatID, ok := params["chat_id"].(string)
+	if !ok {
+		return nil, fmt.Errorf("chat_id is required and must be a string")
+	}
+
+	days := 30
+	if d, ok := params["days"].(float64); ok {
+		days = int(d)
+	}
+
+	stats, err := r.messageRepo.GetMessageStats(ctx, chatID, days)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get message stats: %w", err)
+	}
+
+	return stats, nil
+}
+
+// DeleteMessageHandler handles the delete message tool
+func (r *WhatsAppToolsRegistry) DeleteMessageHandler(ctx context.Context, params map[string]any) (any, error) {
+	if r.messageRepo == nil {
+		return nil, fmt.Errorf("message repository not available")
+	}
+
+	messageID, ok := params["message_id"].(string)
+	if !ok {
+		return nil, fmt.Errorf("message_id is required and must be a string")
+	}
+
+	err := r.messageRepo.DeleteMessage(ctx, messageID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to delete message: %w", err)
+	}
+
+	return map[string]any{
+		"success":    true,
+		"message_id": messageID,
+		"deleted_at": time.Now(),
+	}, nil
+}
+
 // GetToolHandlers returns a map of tool names to their handlers
 func (r *WhatsAppToolsRegistry) GetToolHandlers() map[string]ports.ToolHandler {
 	return map[string]ports.ToolHandler{
@@ -1174,5 +1344,8 @@ func (r *WhatsAppToolsRegistry) GetToolHandlers() map[string]ports.ToolHandler {
 		"get_connection_status": r.GetConnectionStatusHandler,
 		"create_group":          r.CreateGroupHandler,
 		"send_media_message":    r.SendMediaMessageHandler,
+		"search_messages":       r.SearchMessagesHandler,
+		"get_message_stats":     r.GetMessageStatsHandler,
+		"delete_message":        r.DeleteMessageHandler,
 	}
 }

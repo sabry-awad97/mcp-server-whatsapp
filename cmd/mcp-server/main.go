@@ -12,6 +12,7 @@ import (
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/domain/entities"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/domain/ports"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/config"
+	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/database"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/logging"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/mcp"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/tools"
@@ -116,7 +117,7 @@ func main() {
 	server.AddMiddleware(mcp.RateLimitingMiddleware(rateLimiter))
 
 	// Initialize WhatsApp service based on configuration
-	whatsappService, err := initializeWhatsAppService(cfg, logger)
+	whatsappService, messageRepo, err := initializeWhatsAppService(cfg, logger)
 	if err != nil {
 		logger.Error("Failed to initialize WhatsApp service", err)
 		os.Exit(1)
@@ -131,7 +132,7 @@ func main() {
 	}()
 
 	// Register WhatsApp tools
-	if err := registerWhatsAppTools(server, whatsappService); err != nil {
+	if err := registerWhatsAppTools(server, whatsappService, messageRepo); err != nil {
 		logger.Error("Failed to register WhatsApp tools", err)
 		os.Exit(1)
 	}
@@ -208,8 +209,8 @@ func main() {
 	logger.Info("MCP server stopped")
 }
 
-func registerWhatsAppTools(server *mcp.Server, whatsappService tools.WhatsAppService) error {
-	registry := tools.NewWhatsAppToolsRegistry(whatsappService)
+func registerWhatsAppTools(server *mcp.Server, whatsappService tools.WhatsAppService, messageRepo ports.MessageRepository) error {
+	registry := tools.NewWhatsAppToolsRegistry(whatsappService, messageRepo)
 
 	// Get all tools and their handlers
 	toolDefinitions := registry.GetTools()
@@ -368,7 +369,16 @@ Supported Tools:
 `, serverName, serverVersion, serverName, serverVersion, serverDesc)
 }
 
-func initializeWhatsAppService(cfg *config.Config, logger *logging.ZerologLogger) (tools.WhatsAppService, error) {
+func initializeWhatsAppService(cfg *config.Config, logger *logging.ZerologLogger) (tools.WhatsAppService, ports.MessageRepository, error) {
+	// Initialize database service
+	dbService, err := database.NewDatabaseService(cfg.Database)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to initialize database: %w", err)
+	}
+
+	// Create message repository
+	messageRepo := database.NewGormMessageRepository(dbService.GetDB())
+
 	// Get whatsmeow configuration from centralized config
 	whatsmeowCfg := cfg.GetWhatsmeowConfig()
 	qrCfg := cfg.GetQRServiceConfig()
@@ -385,13 +395,13 @@ func initializeWhatsAppService(cfg *config.Config, logger *logging.ZerologLogger
 	// Create zerolog logger for whatsmeow
 	zerologLogger := logger.GetZerolog()
 
-	service, err := whatsapp.NewWhatsAppService(whatsmeowConfig, zerologLogger)
+	service, err := whatsapp.NewWhatsAppService(whatsmeowConfig, zerologLogger, messageRepo)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create WhatsApp service: %w", err)
+		return nil, nil, fmt.Errorf("failed to create WhatsApp service: %w", err)
 	}
 
-	logger.Info("WhatsApp service initialized (connection will start in background)")
-	return service, nil
+	logger.Info("WhatsApp service initialized with message history storage (connection will start in background)")
+	return service, messageRepo, nil
 }
 
 // connectWhatsAppAsync connects to WhatsApp asynchronously

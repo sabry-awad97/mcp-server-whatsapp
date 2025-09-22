@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+
+	"github.com/sabry-awad97/mcp-server-whatsapp/internal/domain/ports"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/tools"
 )
 
@@ -16,8 +18,8 @@ type WhatsAppService struct {
 }
 
 // NewWhatsAppService creates a new WhatsApp service with whatsmeow client
-func NewWhatsAppService(config WhatsmeowConfig, logger zerolog.Logger) (*WhatsAppService, error) {
-	client, err := NewWhatsmeowClient(config, logger)
+func NewWhatsAppService(config WhatsmeowConfig, logger zerolog.Logger, messageRepo ports.MessageRepository) (*WhatsAppService, error) {
+	client, err := NewWhatsmeowClient(config, logger, messageRepo)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create whatsmeow client: %w", err)
 	}

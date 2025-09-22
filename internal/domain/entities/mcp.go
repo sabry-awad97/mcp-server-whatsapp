@@ -39,40 +39,40 @@ type CapabilityLimits struct {
 
 // ToolDefinition represents a tool definition entity
 type ToolDefinition struct {
-	ID           string                 `json:"id"`
-	Name         string                 `json:"name"`
-	Description  string                 `json:"description"`
-	Version      string                 `json:"version,omitempty"`
-	Category     string                 `json:"category,omitempty"`
-	Tags         []string               `json:"tags,omitempty"`
+	ID           string         `json:"id"`
+	Name         string         `json:"name"`
+	Description  string         `json:"description"`
+	Version      string         `json:"version,omitempty"`
+	Category     string         `json:"category,omitempty"`
+	Tags         []string       `json:"tags,omitempty"`
 	InputSchema  map[string]any `json:"input_schema"`
 	OutputSchema map[string]any `json:"output_schema,omitempty"`
-	Examples     []ToolExample          `json:"examples,omitempty"`
-	Deprecated   bool                   `json:"deprecated,omitempty"`
-	CreatedAt    time.Time              `json:"created_at"`
-	UpdatedAt    time.Time              `json:"updated_at"`
+	Examples     []ToolExample  `json:"examples,omitempty"`
+	Deprecated   bool           `json:"deprecated,omitempty"`
+	CreatedAt    time.Time      `json:"created_at"`
+	UpdatedAt    time.Time      `json:"updated_at"`
 }
 
 // ToolExample represents a tool usage example
 type ToolExample struct {
-	Name        string                 `json:"name"`
-	Description string                 `json:"description"`
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
 	Input       map[string]any `json:"input"`
 	Output      any            `json:"output"`
 }
 
 // ToolExecution represents a tool execution instance
 type ToolExecution struct {
-	ID          string                 `json:"id"`
-	ToolName    string                 `json:"tool_name"`
-	Arguments   map[string]any `json:"arguments"`
-	Result      any            `json:"result,omitempty"`
-	Error       *ExecutionError        `json:"error,omitempty"`
-	Status      ExecutionStatus        `json:"status"`
-	StartedAt   time.Time              `json:"started_at"`
-	CompletedAt *time.Time             `json:"completed_at,omitempty"`
-	Duration    time.Duration          `json:"duration,omitempty"`
-	Metadata    map[string]string      `json:"metadata,omitempty"`
+	ID          string            `json:"id"`
+	ToolName    string            `json:"tool_name"`
+	Arguments   map[string]any    `json:"arguments"`
+	Result      any               `json:"result,omitempty"`
+	Error       *ExecutionError   `json:"error,omitempty"`
+	Status      ExecutionStatus   `json:"status"`
+	StartedAt   time.Time         `json:"started_at"`
+	CompletedAt *time.Time        `json:"completed_at,omitempty"`
+	Duration    time.Duration     `json:"duration,omitempty"`
+	Metadata    map[string]string `json:"metadata,omitempty"`
 }
 
 // ExecutionStatus represents the status of a tool execution
@@ -88,9 +88,9 @@ const (
 
 // ExecutionError represents an execution error
 type ExecutionError struct {
-	Code    string      `json:"code"`
-	Message string      `json:"message"`
-	Details any `json:"details,omitempty"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Details any    `json:"details,omitempty"`
 }
 
 // ResourceDefinition represents a resource entity

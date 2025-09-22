@@ -292,10 +292,10 @@ func (s *StructuredLogger) LogEvent(event LogEvent) {
 
 // LogEvent represents a structured log event
 type LogEvent struct {
-	ID        string                 `json:"id"`
-	Type      string                 `json:"type"`
-	Message   string                 `json:"message"`
-	Timestamp time.Time              `json:"timestamp"`
+	ID        string         `json:"id"`
+	Type      string         `json:"type"`
+	Message   string         `json:"message"`
+	Timestamp time.Time      `json:"timestamp"`
 	Fields    map[string]any `json:"fields"`
 }
 
