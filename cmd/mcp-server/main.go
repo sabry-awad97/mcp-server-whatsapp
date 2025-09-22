@@ -9,8 +9,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/spf13/viper"
-
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/domain/entities"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/domain/ports"
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/config"
@@ -33,9 +31,9 @@ var (
 )
 
 const (
-	serverName    = "WhatsApp MCP Server"
-	serverVersion = "1.0.0"
-	serverDesc    = "Model Context Protocol server for WhatsApp integration"
+	serverName    = config.DefaultServerName
+	serverVersion = config.DefaultServerVersion
+	serverDesc    = config.DefaultServerDescription
 )
 
 func main() {
@@ -127,7 +125,7 @@ func main() {
 	// Start WhatsApp connection in background (non-blocking)
 	go func() {
 		logger.Info("Starting WhatsApp connection in background...")
-		if err := connectWhatsAppAsync(whatsappService, logger); err != nil {
+		if err := connectWhatsAppAsync(whatsappService, cfg, logger); err != nil {
 			logger.Error("WhatsApp connection failed", err)
 		}
 	}()
@@ -371,24 +369,17 @@ Supported Tools:
 }
 
 func initializeWhatsAppService(cfg *config.Config, logger *logging.ZerologLogger) (tools.WhatsAppService, error) {
+	// Get whatsmeow configuration from centralized config
+	whatsmeowCfg := cfg.GetWhatsmeowConfig()
+	qrCfg := cfg.GetQRServiceConfig()
+
 	// Initialize real WhatsApp service with whatsmeow
 	whatsmeowConfig := whatsapp.WhatsmeowConfig{
-		DatabasePath: viper.GetString("whatsapp.database_path"),
-		LogLevel:     viper.GetString("logging.level"),
-		DeviceName:   viper.GetString("whatsapp.device_name"),
-		QRPort:       viper.GetInt("whatsapp.qr_port"),
-		AutoOpenQR:   viper.GetBool("whatsapp.auto_open_qr"),
-	}
-
-	// Set default values if not configured
-	if whatsmeowConfig.DatabasePath == "" {
-		whatsmeowConfig.DatabasePath = "./whatsapp_session.db"
-	}
-	if whatsmeowConfig.DeviceName == "" {
-		whatsmeowConfig.DeviceName = "MCP WhatsApp Server"
-	}
-	if whatsmeowConfig.QRPort == 0 {
-		whatsmeowConfig.QRPort = 8081
+		DatabasePath: whatsmeowCfg.DatabasePath,
+		LogLevel:     whatsmeowCfg.LogLevel,
+		DeviceName:   whatsmeowCfg.DeviceName,
+		QRPort:       qrCfg.Port,
+		AutoOpenQR:   qrCfg.AutoOpen,
 	}
 
 	// Create zerolog logger for whatsmeow
@@ -404,7 +395,7 @@ func initializeWhatsAppService(cfg *config.Config, logger *logging.ZerologLogger
 }
 
 // connectWhatsAppAsync connects to WhatsApp asynchronously
-func connectWhatsAppAsync(service tools.WhatsAppService, logger *logging.ZerologLogger) error {
+func connectWhatsAppAsync(service tools.WhatsAppService, cfg *config.Config, logger *logging.ZerologLogger) error {
 	// Type assert to get the underlying WhatsApp service
 	whatsappSvc, ok := service.(*whatsapp.WhatsAppService)
 	if !ok {
@@ -412,8 +403,16 @@ func connectWhatsAppAsync(service tools.WhatsAppService, logger *logging.Zerolog
 		return nil
 	}
 
+	// Get timeout from configuration
+	timeouts := cfg.GetWhatsAppTimeouts()
+	qrScanTimeout, err := time.ParseDuration(timeouts.QRScan)
+	if err != nil {
+		logger.Warn("Invalid QR scan timeout, using default", "timeout", timeouts.QRScan, "error", err)
+		qrScanTimeout = 300 * time.Second // fallback to 5 minutes
+	}
+
 	// Connect to WhatsApp (this will display QR code if needed)
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second) // 5 minutes for QR scan
+	ctx, cancel := context.WithTimeout(context.Background(), qrScanTimeout)
 	defer cancel()
 
 	logger.Info("Connecting to WhatsApp... (QR code will be displayed)")

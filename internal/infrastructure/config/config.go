@@ -82,16 +82,47 @@ type DatabaseConfig struct {
 
 // WhatsAppConfig holds WhatsApp API configuration
 type WhatsAppConfig struct {
-	Provider    string            `yaml:"provider" mapstructure:"provider"` // mock, business_api, cloud_api
+	Provider    string            `yaml:"provider" mapstructure:"provider"` // mock, business_api, cloud_api, whatsmeow
 	APIKey      string            `yaml:"api_key" mapstructure:"api_key"`
 	APISecret   string            `yaml:"api_secret" mapstructure:"api_secret"`
 	BaseURL     string            `yaml:"base_url" mapstructure:"base_url"`
 	WebhookURL  string            `yaml:"webhook_url" mapstructure:"webhook_url"`
 	PhoneNumber string            `yaml:"phone_number" mapstructure:"phone_number"`
-	Timeouts    TimeoutConfig     `yaml:"timeouts" mapstructure:"timeouts"`
+	Timeouts    WhatsAppTimeouts  `yaml:"timeouts" mapstructure:"timeouts"`
 	RateLimit   RateLimitConfig   `yaml:"rate_limit" mapstructure:"rate_limit"`
 	Features    WhatsAppFeatures  `yaml:"features" mapstructure:"features"`
 	Metadata    map[string]string `yaml:"metadata" mapstructure:"metadata"`
+	Whatsmeow   WhatsmeowConfig   `yaml:"whatsmeow" mapstructure:"whatsmeow"`
+	QRService   QRServiceConfig   `yaml:"qr_service" mapstructure:"qr_service"`
+}
+
+// WhatsAppTimeouts holds WhatsApp-specific timeout configuration
+type WhatsAppTimeouts struct {
+	Request       string `yaml:"request" mapstructure:"request"`
+	Connection    string `yaml:"connection" mapstructure:"connection"`
+	QRScan        string `yaml:"qr_scan" mapstructure:"qr_scan"`
+	Reconnect     string `yaml:"reconnect" mapstructure:"reconnect"`
+	ToolExecution string `yaml:"tool_execution" mapstructure:"tool_execution"`
+}
+
+// WhatsmeowConfig holds whatsmeow-specific configuration
+type WhatsmeowConfig struct {
+	DatabasePath   string `yaml:"database_path" mapstructure:"database_path"`
+	DeviceName     string `yaml:"device_name" mapstructure:"device_name"`
+	LogLevel       string `yaml:"log_level" mapstructure:"log_level"`
+	AutoOpenQR     bool   `yaml:"auto_open_qr" mapstructure:"auto_open_qr"`
+	SessionTimeout string `yaml:"session_timeout" mapstructure:"session_timeout"`
+	RetryAttempts  int    `yaml:"retry_attempts" mapstructure:"retry_attempts"`
+	RetryDelay     string `yaml:"retry_delay" mapstructure:"retry_delay"`
+}
+
+// QRServiceConfig holds QR service configuration
+type QRServiceConfig struct {
+	Port            int    `yaml:"port" mapstructure:"port"`
+	Timeout         string `yaml:"timeout" mapstructure:"timeout"`
+	CountdownUpdate string `yaml:"countdown_update" mapstructure:"countdown_update"`
+	AutoOpen        bool   `yaml:"auto_open" mapstructure:"auto_open"`
+	Theme           string `yaml:"theme" mapstructure:"theme"` // light, dark, auto
 }
 
 // WhatsAppFeatures holds WhatsApp feature flags
@@ -209,6 +240,48 @@ const (
 	EnvTesting     Environment = "testing"
 )
 
+// Application constants
+const (
+	// Server information
+	DefaultServerName        = "WhatsApp MCP Server"
+	DefaultServerVersion     = "1.0.0"
+	DefaultServerDescription = "Model Context Protocol server for WhatsApp integration"
+
+	// Default ports and addresses
+	DefaultHTTPPort    = 8080
+	DefaultQRPort      = 8081
+	DefaultHTTPAddress = "localhost"
+
+	// Default timeouts
+	DefaultRequestTimeout    = "30s"
+	DefaultConnectionTimeout = "60s"
+	DefaultQRScanTimeout     = "300s" // 5 minutes
+	DefaultShutdownTimeout   = "30s"
+	DefaultToolTimeout       = "60s"
+
+	// Default database settings
+	DefaultDatabasePath = "./whatsapp_session.db"
+	DefaultDeviceName   = "MCP WhatsApp Server"
+
+	// QR Service constants
+	DefaultQRTimeout         = "2m"
+	DefaultCountdownInterval = "1s"
+
+	// Rate limiting defaults
+	DefaultRateLimit       = 100
+	DefaultRateLimitWindow = "1m"
+	DefaultBurstLimit      = 10
+
+	// WhatsApp specific defaults
+	DefaultWhatsAppRateLimit = 80
+	DefaultRetryAttempts     = 3
+	DefaultRetryDelay        = "5s"
+
+	// Logging defaults
+	DefaultLogLevel = "info"
+	DefaultLogFile  = "mcp-server.log"
+)
+
 // LoadConfig loads configuration from file and environment variables
 func LoadConfig(configPath string, env Environment) (*Config, error) {
 	v := viper.New()
@@ -263,23 +336,23 @@ func LoadConfig(configPath string, env Environment) (*Config, error) {
 // setDefaults sets default configuration values
 func setDefaults(v *viper.Viper) {
 	// Server defaults
-	v.SetDefault("server.name", "WhatsApp MCP Server")
-	v.SetDefault("server.version", "1.0.0")
-	v.SetDefault("server.description", "Model Context Protocol server for WhatsApp integration")
+	v.SetDefault("server.name", DefaultServerName)
+	v.SetDefault("server.version", DefaultServerVersion)
+	v.SetDefault("server.description", DefaultServerDescription)
 	v.SetDefault("server.transport.type", "stdio")
-	v.SetDefault("server.transport.http.address", "localhost")
-	v.SetDefault("server.transport.http.port", 8080)
-	v.SetDefault("server.transport.http.read_timeout", "30s")
-	v.SetDefault("server.transport.http.write_timeout", "30s")
-	v.SetDefault("server.transport.http.shutdown_timeout", "30s")
-	v.SetDefault("server.timeouts.request", "30s")
-	v.SetDefault("server.timeouts.shutdown", "30s")
-	v.SetDefault("server.timeouts.tool_execution", "60s")
+	v.SetDefault("server.transport.http.address", DefaultHTTPAddress)
+	v.SetDefault("server.transport.http.port", DefaultHTTPPort)
+	v.SetDefault("server.transport.http.read_timeout", DefaultRequestTimeout)
+	v.SetDefault("server.transport.http.write_timeout", DefaultRequestTimeout)
+	v.SetDefault("server.transport.http.shutdown_timeout", DefaultShutdownTimeout)
+	v.SetDefault("server.timeouts.request", DefaultRequestTimeout)
+	v.SetDefault("server.timeouts.shutdown", DefaultShutdownTimeout)
+	v.SetDefault("server.timeouts.tool_execution", DefaultToolTimeout)
 	v.SetDefault("server.rate_limit.enabled", true)
 	v.SetDefault("server.rate_limit.strategy", "token_bucket")
-	v.SetDefault("server.rate_limit.requests", 100)
-	v.SetDefault("server.rate_limit.window", "1m")
-	v.SetDefault("server.rate_limit.burst_limit", 10)
+	v.SetDefault("server.rate_limit.requests", DefaultRateLimit)
+	v.SetDefault("server.rate_limit.window", DefaultRateLimitWindow)
+	v.SetDefault("server.rate_limit.burst_limit", DefaultBurstLimit)
 
 	// Database defaults
 	v.SetDefault("database.type", "sqlite")
@@ -290,12 +363,23 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("database.auto_migrate", true)
 
 	// WhatsApp defaults
-	v.SetDefault("whatsapp.provider", "mock")
+	v.SetDefault("whatsapp.provider", "whatsmeow")
 	v.SetDefault("whatsapp.base_url", "https://graph.facebook.com/v18.0")
-	v.SetDefault("whatsapp.timeouts.request", "30s")
+
+	// WhatsApp timeouts
+	v.SetDefault("whatsapp.timeouts.request", DefaultRequestTimeout)
+	v.SetDefault("whatsapp.timeouts.connection", DefaultConnectionTimeout)
+	v.SetDefault("whatsapp.timeouts.qr_scan", DefaultQRScanTimeout)
+	v.SetDefault("whatsapp.timeouts.reconnect", DefaultRequestTimeout)
+	v.SetDefault("whatsapp.timeouts.tool_execution", DefaultToolTimeout)
+
+	// WhatsApp rate limiting
 	v.SetDefault("whatsapp.rate_limit.enabled", true)
-	v.SetDefault("whatsapp.rate_limit.requests", 80)
-	v.SetDefault("whatsapp.rate_limit.window", "1m")
+	v.SetDefault("whatsapp.rate_limit.requests", DefaultWhatsAppRateLimit)
+	v.SetDefault("whatsapp.rate_limit.window", DefaultRateLimitWindow)
+	v.SetDefault("whatsapp.rate_limit.burst_limit", DefaultBurstLimit)
+
+	// WhatsApp features
 	v.SetDefault("whatsapp.features.media_messages", true)
 	v.SetDefault("whatsapp.features.template_messages", false)
 	v.SetDefault("whatsapp.features.interactive_messages", false)
@@ -303,12 +387,28 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("whatsapp.features.contact_sync", true)
 	v.SetDefault("whatsapp.features.message_history", true)
 
+	// Whatsmeow defaults
+	v.SetDefault("whatsapp.whatsmeow.database_path", DefaultDatabasePath)
+	v.SetDefault("whatsapp.whatsmeow.device_name", DefaultDeviceName)
+	v.SetDefault("whatsapp.whatsmeow.log_level", DefaultLogLevel)
+	v.SetDefault("whatsapp.whatsmeow.auto_open_qr", true)
+	v.SetDefault("whatsapp.whatsmeow.session_timeout", "24h")
+	v.SetDefault("whatsapp.whatsmeow.retry_attempts", DefaultRetryAttempts)
+	v.SetDefault("whatsapp.whatsmeow.retry_delay", DefaultRetryDelay)
+
+	// QR Service defaults
+	v.SetDefault("whatsapp.qr_service.port", DefaultQRPort)
+	v.SetDefault("whatsapp.qr_service.timeout", DefaultQRTimeout)
+	v.SetDefault("whatsapp.qr_service.countdown_update", DefaultCountdownInterval)
+	v.SetDefault("whatsapp.qr_service.auto_open", true)
+	v.SetDefault("whatsapp.qr_service.theme", "auto")
+
 	// Logging defaults
-	v.SetDefault("logging.level", "info")
+	v.SetDefault("logging.level", DefaultLogLevel)
 	v.SetDefault("logging.format", "json")
 	v.SetDefault("logging.output", []string{"console"})
 	v.SetDefault("logging.structured", true)
-	v.SetDefault("logging.file.path", "mcp-server.log")
+	v.SetDefault("logging.file.path", DefaultLogFile)
 	v.SetDefault("logging.file.max_size", 100)
 	v.SetDefault("logging.file.max_backups", 3)
 	v.SetDefault("logging.file.max_age", 28)
@@ -428,4 +528,39 @@ func (e Environment) IsDevelopment() bool {
 // String returns the string representation of the environment
 func (e Environment) String() string {
 	return string(e)
+}
+
+// GetWhatsmeowConfig returns whatsmeow configuration from the main config
+func (c *Config) GetWhatsmeowConfig() WhatsmeowConfig {
+	return c.WhatsApp.Whatsmeow
+}
+
+// GetQRServiceConfig returns QR service configuration from the main config
+func (c *Config) GetQRServiceConfig() QRServiceConfig {
+	return c.WhatsApp.QRService
+}
+
+// GetWhatsAppTimeouts returns WhatsApp timeout configuration
+func (c *Config) GetWhatsAppTimeouts() WhatsAppTimeouts {
+	return c.WhatsApp.Timeouts
+}
+
+// IsWhatsmeowProvider returns true if the WhatsApp provider is whatsmeow
+func (c *Config) IsWhatsmeowProvider() bool {
+	return c.WhatsApp.Provider == "whatsmeow"
+}
+
+// IsMockProvider returns true if the WhatsApp provider is mock
+func (c *Config) IsMockProvider() bool {
+	return c.WhatsApp.Provider == "mock"
+}
+
+// GetHTTPAddress returns the full HTTP address (host:port)
+func (c *Config) GetHTTPAddress() string {
+	return fmt.Sprintf("%s:%d", c.Server.Transport.HTTP.Address, c.Server.Transport.HTTP.Port)
+}
+
+// GetQRServiceAddress returns the full QR service address (host:port)
+func (c *Config) GetQRServiceAddress() string {
+	return fmt.Sprintf("%s:%d", c.Server.Transport.HTTP.Address, c.WhatsApp.QRService.Port)
 }
