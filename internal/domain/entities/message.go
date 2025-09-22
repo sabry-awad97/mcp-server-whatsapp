@@ -107,14 +107,24 @@ type Contact struct {
 	IsBlocked   bool           `gorm:"default:false" json:"is_blocked"`
 	IsBusiness  bool           `gorm:"default:false" json:"is_business"`
 	LastSeen    *time.Time     `json:"last_seen,omitempty"`
+	LastSyncAt  *time.Time     `json:"last_sync_at,omitempty"`
+	SyncStatus  string         `gorm:"default:'pending'" json:"sync_status"` // pending, synced, failed, outdated
+	ContactHash string         `gorm:"index" json:"contact_hash,omitempty"`  // Hash for change detection
+	Tags        string         `gorm:"type:json" json:"tags,omitempty"`      // JSON array of tags
+	Notes       string         `gorm:"type:text" json:"notes,omitempty"`
+	IsFavorite  bool           `gorm:"default:false" json:"is_favorite"`
+	CustomName  string         `json:"custom_name,omitempty"`
+	GroupID     *uint          `gorm:"index" json:"group_id,omitempty"`
 	DeletedAt   gorm.DeletedAt `gorm:"index" json:"deleted_at,omitempty"`
 	CreatedAt   time.Time      `json:"created_at"`
 	UpdatedAt   time.Time      `json:"updated_at"`
 
 	// Relationships
-	SentMessages     []Message     `gorm:"foreignKey:FromJID;references:JID" json:"sent_messages,omitempty"`
-	ReceivedMessages []Message     `gorm:"foreignKey:ToJID;references:JID" json:"received_messages,omitempty"`
-	Participations   []Participant `gorm:"foreignKey:ContactJID;references:JID" json:"participations,omitempty"`
+	SentMessages     []Message       `gorm:"foreignKey:FromJID;references:JID" json:"sent_messages,omitempty"`
+	ReceivedMessages []Message       `gorm:"foreignKey:ToJID;references:JID" json:"received_messages,omitempty"`
+	Participations   []Participant   `gorm:"foreignKey:ContactJID;references:JID" json:"participations,omitempty"`
+	Group            *ContactGroup   `gorm:"foreignKey:GroupID" json:"group,omitempty"`
+	BackupEntries    []ContactBackup `gorm:"foreignKey:ContactID" json:"backup_entries,omitempty"`
 }
 
 // Participant represents a participant in a group chat
@@ -162,10 +172,58 @@ type Reaction struct {
 	Contact *Contact `gorm:"foreignKey:FromJID;references:JID" json:"contact,omitempty"`
 }
 
+// ContactGroup represents a group/category for organizing contacts
+type ContactGroup struct {
+	ID          uint           `gorm:"primaryKey" json:"id"`
+	Name        string         `gorm:"not null" json:"name"`
+	Description string         `gorm:"type:text" json:"description,omitempty"`
+	Color       string         `json:"color,omitempty"`
+	Icon        string         `json:"icon,omitempty"`
+	IsSystem    bool           `gorm:"default:false" json:"is_system"` // System groups like "Favorites", "Business"
+	CreatedAt   time.Time      `json:"created_at"`
+	UpdatedAt   time.Time      `json:"updated_at"`
+	DeletedAt   gorm.DeletedAt `gorm:"index" json:"deleted_at,omitempty"`
+
+	// Relationships
+	Contacts []Contact `gorm:"foreignKey:GroupID" json:"contacts,omitempty"`
+}
+
+// ContactBackup represents a backup entry for contacts
+type ContactBackup struct {
+	ID          uint      `gorm:"primaryKey" json:"id"`
+	ContactID   uint      `gorm:"index;not null" json:"contact_id"`
+	BackupData  string    `gorm:"type:json;not null" json:"backup_data"` // JSON serialized contact data
+	BackupType  string    `gorm:"not null" json:"backup_type"`           // manual, automatic, sync
+	Version     int       `gorm:"not null" json:"version"`
+	Description string    `gorm:"type:text" json:"description,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+
+	// Relationships
+	Contact *Contact `gorm:"foreignKey:ContactID" json:"contact,omitempty"`
+}
+
+// ContactSyncLog represents synchronization log entries
+type ContactSyncLog struct {
+	ID              uint       `gorm:"primaryKey" json:"id"`
+	SyncType        string     `gorm:"not null" json:"sync_type"` // full, incremental, manual
+	Status          string     `gorm:"not null" json:"status"`    // started, completed, failed
+	ContactsFound   int        `json:"contacts_found"`
+	ContactsAdded   int        `json:"contacts_added"`
+	ContactsUpdated int        `json:"contacts_updated"`
+	ContactsRemoved int        `json:"contacts_removed"`
+	ErrorMessage    string     `gorm:"type:text" json:"error_message,omitempty"`
+	StartedAt       time.Time  `json:"started_at"`
+	CompletedAt     *time.Time `json:"completed_at,omitempty"`
+	Duration        int64      `json:"duration_ms,omitempty"` // Duration in milliseconds
+}
+
 // TableName methods for custom table names
-func (Message) TableName() string     { return "messages" }
-func (Chat) TableName() string        { return "chats" }
-func (Contact) TableName() string     { return "contacts" }
-func (Participant) TableName() string { return "participants" }
-func (Receipt) TableName() string     { return "receipts" }
-func (Reaction) TableName() string    { return "reactions" }
+func (Message) TableName() string        { return "messages" }
+func (Chat) TableName() string           { return "chats" }
+func (Contact) TableName() string        { return "contacts" }
+func (Participant) TableName() string    { return "participants" }
+func (Receipt) TableName() string        { return "receipts" }
+func (Reaction) TableName() string       { return "reactions" }
+func (ContactGroup) TableName() string   { return "contact_groups" }
+func (ContactBackup) TableName() string  { return "contact_backups" }
+func (ContactSyncLog) TableName() string { return "contact_sync_logs" }

@@ -2,6 +2,8 @@ package database
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"time"
 
 	"gorm.io/gorm"
@@ -265,6 +267,46 @@ func (r *GormMessageRepository) DeleteContact(ctx context.Context, jid string) e
 		Delete(&entities.Contact{}).Error
 }
 
+func (r *GormMessageRepository) BulkUpsertContacts(ctx context.Context, contacts []entities.Contact) error {
+	if len(contacts) == 0 {
+		return nil
+	}
+
+	return r.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "jid"}},
+			DoUpdates: clause.AssignmentColumns([]string{"name", "push_name", "avatar", "status", "last_seen", "sync_status", "contact_hash", "updated_at"}),
+		}).
+		CreateInBatches(contacts, 100).Error
+}
+
+func (r *GormMessageRepository) GetContactsByStatus(ctx context.Context, status string) ([]entities.Contact, error) {
+	var contacts []entities.Contact
+	err := r.db.WithContext(ctx).
+		Where("sync_status = ?", status).
+		Find(&contacts).Error
+	return contacts, err
+}
+
+func (r *GormMessageRepository) UpdateContactSyncStatus(ctx context.Context, jid string, status string, syncTime time.Time) error {
+	return r.db.WithContext(ctx).
+		Model(&entities.Contact{}).
+		Where("jid = ?", jid).
+		Updates(map[string]interface{}{
+			"sync_status":  status,
+			"last_sync_at": syncTime,
+			"updated_at":   time.Now(),
+		}).Error
+}
+
+func (r *GormMessageRepository) GetOutdatedContacts(ctx context.Context, threshold time.Time) ([]entities.Contact, error) {
+	var contacts []entities.Contact
+	err := r.db.WithContext(ctx).
+		Where("last_sync_at IS NULL OR last_sync_at < ?", threshold).
+		Find(&contacts).Error
+	return contacts, err
+}
+
 // Participant operations
 
 func (r *GormMessageRepository) SaveParticipant(ctx context.Context, participant *entities.Participant) error {
@@ -460,6 +502,161 @@ func (r *GormMessageRepository) GetTopContacts(ctx context.Context, limit int, d
 
 	err := r.db.WithContext(ctx).Raw(query, time.Now().AddDate(0, 0, -days), limit).Scan(&activities).Error
 	return activities, err
+}
+
+// Contact group operations
+
+func (r *GormMessageRepository) SaveContactGroup(ctx context.Context, group *entities.ContactGroup) error {
+	return r.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "name"}},
+			DoUpdates: clause.AssignmentColumns([]string{"description", "color", "icon", "updated_at"}),
+		}).
+		Create(group).Error
+}
+
+func (r *GormMessageRepository) GetContactGroup(ctx context.Context, id uint) (*entities.ContactGroup, error) {
+	var group entities.ContactGroup
+	err := r.db.WithContext(ctx).
+		Preload("Contacts").
+		Where("id = ?", id).
+		First(&group).Error
+
+	if err != nil {
+		return nil, err
+	}
+	return &group, nil
+}
+
+func (r *GormMessageRepository) GetContactGroups(ctx context.Context) ([]entities.ContactGroup, error) {
+	var groups []entities.ContactGroup
+	err := r.db.WithContext(ctx).
+		Preload("Contacts").
+		Order("name ASC").
+		Find(&groups).Error
+	return groups, err
+}
+
+func (r *GormMessageRepository) DeleteContactGroup(ctx context.Context, id uint) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Remove group assignment from contacts
+		if err := tx.Model(&entities.Contact{}).Where("group_id = ?", id).Update("group_id", nil).Error; err != nil {
+			return err
+		}
+		// Delete the group
+		return tx.Where("id = ?", id).Delete(&entities.ContactGroup{}).Error
+	})
+}
+
+func (r *GormMessageRepository) AssignContactToGroup(ctx context.Context, contactJID string, groupID uint) error {
+	return r.db.WithContext(ctx).
+		Model(&entities.Contact{}).
+		Where("jid = ?", contactJID).
+		Update("group_id", groupID).Error
+}
+
+func (r *GormMessageRepository) RemoveContactFromGroup(ctx context.Context, contactJID string) error {
+	return r.db.WithContext(ctx).
+		Model(&entities.Contact{}).
+		Where("jid = ?", contactJID).
+		Update("group_id", nil).Error
+}
+
+// Contact backup operations
+
+func (r *GormMessageRepository) CreateContactBackup(ctx context.Context, backup *entities.ContactBackup) error {
+	return r.db.WithContext(ctx).Create(backup).Error
+}
+
+func (r *GormMessageRepository) GetContactBackups(ctx context.Context, contactID uint) ([]entities.ContactBackup, error) {
+	var backups []entities.ContactBackup
+	err := r.db.WithContext(ctx).
+		Where("contact_id = ?", contactID).
+		Order("created_at DESC").
+		Find(&backups).Error
+	return backups, err
+}
+
+func (r *GormMessageRepository) RestoreContactFromBackup(ctx context.Context, backupID uint) (*entities.Contact, error) {
+	var backup entities.ContactBackup
+	err := r.db.WithContext(ctx).
+		Preload("Contact").
+		Where("id = ?", backupID).
+		First(&backup).Error
+
+	if err != nil {
+		return nil, err
+	}
+
+	// Parse backup data and restore contact
+	var restoredContact entities.Contact
+	if err := json.Unmarshal([]byte(backup.BackupData), &restoredContact); err != nil {
+		return nil, fmt.Errorf("failed to parse backup data: %w", err)
+	}
+
+	// Update the contact with restored data
+	err = r.db.WithContext(ctx).
+		Model(&entities.Contact{}).
+		Where("id = ?", backup.ContactID).
+		Updates(&restoredContact).Error
+
+	if err != nil {
+		return nil, err
+	}
+
+	return &restoredContact, nil
+}
+
+func (r *GormMessageRepository) CleanupOldBackups(ctx context.Context, olderThan time.Time, keepCount int) (int64, error) {
+	// Keep the most recent backups for each contact
+	subquery := r.db.WithContext(ctx).
+		Model(&entities.ContactBackup{}).
+		Select("id").
+		Where("created_at >= ? OR id IN (?)", olderThan,
+			r.db.Model(&entities.ContactBackup{}).
+				Select("id").
+				Order("contact_id, created_at DESC").
+				Limit(keepCount))
+
+	result := r.db.WithContext(ctx).
+		Where("id NOT IN (?)", subquery).
+		Delete(&entities.ContactBackup{})
+
+	return result.RowsAffected, result.Error
+}
+
+// Contact sync operations
+
+func (r *GormMessageRepository) LogContactSync(ctx context.Context, syncLog *entities.ContactSyncLog) error {
+	return r.db.WithContext(ctx).Create(syncLog).Error
+}
+
+func (r *GormMessageRepository) GetContactSyncLogs(ctx context.Context, limit int) ([]entities.ContactSyncLog, error) {
+	var logs []entities.ContactSyncLog
+	query := r.db.WithContext(ctx).Order("started_at DESC")
+
+	if limit > 0 {
+		query = query.Limit(limit)
+	}
+
+	err := query.Find(&logs).Error
+	return logs, err
+}
+
+func (r *GormMessageRepository) UpdateContactHash(ctx context.Context, jid string, hash string) error {
+	return r.db.WithContext(ctx).
+		Model(&entities.Contact{}).
+		Where("jid = ?", jid).
+		Update("contact_hash", hash).Error
+}
+
+func (r *GormMessageRepository) GetContactsNeedingSync(ctx context.Context) ([]entities.Contact, error) {
+	var contacts []entities.Contact
+	err := r.db.WithContext(ctx).
+		Where("sync_status IN (?, ?) OR last_sync_at IS NULL OR last_sync_at < ?",
+			"pending", "failed", time.Now().Add(-24*time.Hour)).
+		Find(&contacts).Error
+	return contacts, err
 }
 
 // Cleanup operations

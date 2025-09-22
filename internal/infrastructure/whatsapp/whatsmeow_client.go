@@ -263,6 +263,51 @@ func (w *WhatsmeowClient) SendMessage(ctx context.Context, phoneNumber, message 
 		Str("timestamp", resp.Timestamp.String()).
 		Msg("Message sent successfully")
 
+	// Store outbound message in database
+	if w.messageRepo != nil {
+		// Save or update contact
+		contact := &entities.Contact{
+			JID:         jid.String(),
+			PhoneNumber: jid.User,
+		}
+		if err := w.messageRepo.SaveContact(ctx, contact); err != nil {
+			w.logger.Error().Err(err).Msg("Failed to save contact for outbound message")
+		}
+
+		// Save or update chat
+		chat := &entities.Chat{
+			JID:          jid.String(),
+			Type:         w.getChatType(jid),
+			LastActivity: resp.Timestamp,
+		}
+		if err := w.messageRepo.SaveChat(ctx, chat); err != nil {
+			w.logger.Error().Err(err).Msg("Failed to save chat for outbound message")
+		}
+
+		// Create outbound message entity
+		outboundMessage := &entities.Message{
+			MessageID: resp.ID,
+			ChatID:    jid.String(),
+			FromJID:   w.client.Store.ID.String(),
+			ToJID:     jid.String(),
+			Direction: entities.MessageDirectionOutbound,
+			Type:      entities.MessageTypeText,
+			Status:    entities.MessageStatusSent,
+			Content:   message,
+			Timestamp: resp.Timestamp,
+		}
+
+		// Save outbound message
+		if err := w.messageRepo.SaveMessage(ctx, outboundMessage); err != nil {
+			w.logger.Error().Err(err).Msg("Failed to save outbound message")
+		}
+
+		// Update chat last activity
+		if err := w.messageRepo.UpdateChatLastActivity(ctx, jid.String(), message, resp.Timestamp); err != nil {
+			w.logger.Error().Err(err).Msg("Failed to update chat last activity for outbound message")
+		}
+	}
+
 	return nil
 }
 
@@ -560,7 +605,7 @@ func (w *WhatsmeowClient) getStatusString() string {
 	return "disconnected"
 }
 
-func isRateLimitError(err error) bool {
+func isRateLimitError(_ error) bool {
 	// Check if error indicates rate limiting
 	// This would need to be implemented based on actual WhatsApp error responses
 	return false
@@ -636,6 +681,45 @@ func (w *WhatsmeowClient) handleMessageReceipt(evt *events.Receipt) {
 		Str("message_id", evt.MessageIDs[0]).
 		Str("type", string(evt.Type)).
 		Msg("Message receipt received")
+
+	// Store receipt in database
+	if w.messageRepo != nil && len(evt.MessageIDs) > 0 {
+		ctx := context.Background()
+
+		for _, messageID := range evt.MessageIDs {
+			receipt := &entities.Receipt{
+				MessageID: messageID,
+				FromJID:   evt.Chat.String(),
+				Type:      string(evt.Type),
+				Timestamp: evt.Timestamp,
+			}
+
+			if err := w.messageRepo.SaveReceipt(ctx, receipt); err != nil {
+				w.logger.Error().Err(err).
+					Str("message_id", messageID).
+					Msg("Failed to save receipt")
+			}
+
+			// Update message status based on receipt type
+			var status entities.MessageStatus
+			switch evt.Type {
+			case events.ReceiptTypeDelivered:
+				status = entities.MessageStatusDelivered
+			case events.ReceiptTypeRead:
+				status = entities.MessageStatusRead
+			case events.ReceiptTypeReadSelf:
+				status = entities.MessageStatusRead
+			default:
+				continue // Skip unknown receipt types
+			}
+
+			if err := w.messageRepo.UpdateMessageStatus(ctx, messageID, status); err != nil {
+				w.logger.Error().Err(err).
+					Str("message_id", messageID).
+					Msg("Failed to update message status")
+			}
+		}
+	}
 }
 
 func (w *WhatsmeowClient) handlePresenceUpdate(evt *events.ChatPresence) {
@@ -643,17 +727,31 @@ func (w *WhatsmeowClient) handlePresenceUpdate(evt *events.ChatPresence) {
 		Str("chat", evt.MessageSource.Chat.String()).
 		Str("presence", string(evt.State)).
 		Msg("Presence update")
+
+	// Update contact last seen if this is a presence update
+	if w.messageRepo != nil && (evt.State == types.ChatPresenceComposing || evt.State == types.ChatPresencePaused) {
+		ctx := context.Background()
+
+		// Update last seen for the contact
+		if err := w.messageRepo.UpdateContactLastSeen(ctx, evt.MessageSource.Sender.String(), time.Now()); err != nil {
+			w.logger.Debug().Err(err).
+				Str("contact_jid", evt.MessageSource.Sender.String()).
+				Msg("Failed to update contact last seen")
+		}
+	}
 }
 
 // Helper methods for message processing
 
 func (w *WhatsmeowClient) getChatType(chatJID types.JID) string {
-	if chatJID.Server == types.GroupServer {
+	switch chatJID.Server {
+	case types.GroupServer:
 		return "group"
-	} else if chatJID.Server == types.BroadcastServer {
+	case types.BroadcastServer:
 		return "broadcast"
+	default:
+		return "individual"
 	}
-	return "individual"
 }
 
 func (w *WhatsmeowClient) getMessageType(msg *waE2E.Message) entities.MessageType {

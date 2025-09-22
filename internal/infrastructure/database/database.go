@@ -96,6 +96,9 @@ func (s *DatabaseService) Migrate() error {
 		&entities.Participant{},
 		&entities.Receipt{},
 		&entities.Reaction{},
+		&entities.ContactGroup{},
+		&entities.ContactBackup{},
+		&entities.ContactSyncLog{},
 	)
 	if err != nil {
 		return fmt.Errorf("failed to auto-migrate: %w", err)
@@ -126,6 +129,11 @@ func (s *DatabaseService) createIndexes() error {
 		// Contact indexes
 		"CREATE INDEX IF NOT EXISTS idx_contacts_name ON contacts(name)",
 		"CREATE INDEX IF NOT EXISTS idx_contacts_phone ON contacts(phone_number)",
+		"CREATE INDEX IF NOT EXISTS idx_contacts_sync_status ON contacts(sync_status)",
+		"CREATE INDEX IF NOT EXISTS idx_contacts_last_sync ON contacts(last_sync_at)",
+		"CREATE INDEX IF NOT EXISTS idx_contacts_hash ON contacts(contact_hash)",
+		"CREATE INDEX IF NOT EXISTS idx_contacts_group ON contacts(group_id)",
+		"CREATE INDEX IF NOT EXISTS idx_contacts_favorite ON contacts(is_favorite)",
 
 		// Receipt indexes
 		"CREATE INDEX IF NOT EXISTS idx_receipts_message_type ON receipts(message_id, type)",
@@ -136,6 +144,20 @@ func (s *DatabaseService) createIndexes() error {
 
 		// Participant indexes
 		"CREATE INDEX IF NOT EXISTS idx_participants_chat_active ON participants(chat_jid, left_at)",
+
+		// Contact group indexes
+		"CREATE INDEX IF NOT EXISTS idx_contact_groups_name ON contact_groups(name)",
+		"CREATE INDEX IF NOT EXISTS idx_contact_groups_system ON contact_groups(is_system)",
+
+		// Contact backup indexes
+		"CREATE INDEX IF NOT EXISTS idx_contact_backups_contact ON contact_backups(contact_id)",
+		"CREATE INDEX IF NOT EXISTS idx_contact_backups_type ON contact_backups(backup_type)",
+		"CREATE INDEX IF NOT EXISTS idx_contact_backups_created ON contact_backups(created_at DESC)",
+
+		// Contact sync log indexes
+		"CREATE INDEX IF NOT EXISTS idx_contact_sync_logs_type ON contact_sync_logs(sync_type)",
+		"CREATE INDEX IF NOT EXISTS idx_contact_sync_logs_status ON contact_sync_logs(status)",
+		"CREATE INDEX IF NOT EXISTS idx_contact_sync_logs_started ON contact_sync_logs(started_at DESC)",
 	}
 
 	for _, indexSQL := range indexes {

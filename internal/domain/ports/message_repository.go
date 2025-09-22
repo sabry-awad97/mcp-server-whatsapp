@@ -35,6 +35,10 @@ type MessageRepository interface {
 	UpdateContactLastSeen(ctx context.Context, jid string, lastSeen time.Time) error
 	SearchContacts(ctx context.Context, query string, limit, offset int) ([]entities.Contact, error)
 	DeleteContact(ctx context.Context, jid string) error
+	BulkUpsertContacts(ctx context.Context, contacts []entities.Contact) error
+	GetContactsByStatus(ctx context.Context, status string) ([]entities.Contact, error)
+	UpdateContactSyncStatus(ctx context.Context, jid string, status string, syncTime time.Time) error
+	GetOutdatedContacts(ctx context.Context, threshold time.Time) ([]entities.Contact, error)
 
 	// Participant operations
 	SaveParticipant(ctx context.Context, participant *entities.Participant) error
@@ -56,6 +60,26 @@ type MessageRepository interface {
 	GetMessageStats(ctx context.Context, chatJID string, days int) (*MessageStats, error)
 	GetChatActivity(ctx context.Context, chatJID string, days int) ([]ChatActivity, error)
 	GetTopContacts(ctx context.Context, limit int, days int) ([]ContactActivity, error)
+
+	// Contact group operations
+	SaveContactGroup(ctx context.Context, group *entities.ContactGroup) error
+	GetContactGroup(ctx context.Context, id uint) (*entities.ContactGroup, error)
+	GetContactGroups(ctx context.Context) ([]entities.ContactGroup, error)
+	DeleteContactGroup(ctx context.Context, id uint) error
+	AssignContactToGroup(ctx context.Context, contactJID string, groupID uint) error
+	RemoveContactFromGroup(ctx context.Context, contactJID string) error
+
+	// Contact backup operations
+	CreateContactBackup(ctx context.Context, backup *entities.ContactBackup) error
+	GetContactBackups(ctx context.Context, contactID uint) ([]entities.ContactBackup, error)
+	RestoreContactFromBackup(ctx context.Context, backupID uint) (*entities.Contact, error)
+	CleanupOldBackups(ctx context.Context, olderThan time.Time, keepCount int) (int64, error)
+
+	// Contact sync operations
+	LogContactSync(ctx context.Context, syncLog *entities.ContactSyncLog) error
+	GetContactSyncLogs(ctx context.Context, limit int) ([]entities.ContactSyncLog, error)
+	UpdateContactHash(ctx context.Context, jid string, hash string) error
+	GetContactsNeedingSync(ctx context.Context) ([]entities.Contact, error)
 
 	// Cleanup operations
 	CleanupOldMessages(ctx context.Context, olderThan time.Time) (int64, error)

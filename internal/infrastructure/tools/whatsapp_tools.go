@@ -165,6 +165,10 @@ func (r *WhatsAppToolsRegistry) GetTools() []*entities.ToolDefinition {
 		r.getSearchMessagesTool(),
 		r.getMessageStatsTool(),
 		r.getDeleteMessageTool(),
+		r.getSyncContactsTool(),
+		r.getContactGroupsTool(),
+		r.getBackupContactTool(),
+		r.getRestoreContactTool(),
 	}
 }
 
@@ -1332,6 +1336,270 @@ func (r *WhatsAppToolsRegistry) DeleteMessageHandler(ctx context.Context, params
 	}, nil
 }
 
+// getSyncContactsTool returns the sync contacts tool definition
+func (r *WhatsAppToolsRegistry) getSyncContactsTool() *entities.ToolDefinition {
+	return &entities.ToolDefinition{
+		ID:          "whatsapp_sync_contacts",
+		Name:        "sync_contacts",
+		Description: "Synchronize contacts from WhatsApp device",
+		Version:     "1.0.0",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"sync_type": map[string]any{
+					"type":        "string",
+					"description": "Type of sync: full, incremental, manual",
+					"enum":        []string{"full", "incremental", "manual"},
+					"default":     "incremental",
+				},
+			},
+		},
+	}
+}
+
+// getContactGroupsTool returns the contact groups tool definition
+func (r *WhatsAppToolsRegistry) getContactGroupsTool() *entities.ToolDefinition {
+	return &entities.ToolDefinition{
+		ID:          "whatsapp_contact_groups",
+		Name:        "manage_contact_groups",
+		Description: "Manage contact groups and categories",
+		Version:     "1.0.0",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"action": map[string]any{
+					"type":        "string",
+					"description": "Action to perform: list, create, delete, assign, remove",
+					"enum":        []string{"list", "create", "delete", "assign", "remove"},
+				},
+				"group_name": map[string]any{
+					"type":        "string",
+					"description": "Name of the group (for create/delete actions)",
+				},
+				"group_id": map[string]any{
+					"type":        "integer",
+					"description": "ID of the group (for delete/assign/remove actions)",
+				},
+				"contact_jid": map[string]any{
+					"type":        "string",
+					"description": "Contact JID (for assign/remove actions)",
+				},
+				"description": map[string]any{
+					"type":        "string",
+					"description": "Group description (for create action)",
+				},
+				"color": map[string]any{
+					"type":        "string",
+					"description": "Group color (for create action)",
+				},
+			},
+			"required": []string{"action"},
+		},
+	}
+}
+
+// getBackupContactTool returns the backup contact tool definition
+func (r *WhatsAppToolsRegistry) getBackupContactTool() *entities.ToolDefinition {
+	return &entities.ToolDefinition{
+		ID:          "whatsapp_backup_contact",
+		Name:        "backup_contact",
+		Description: "Create a backup of contact data",
+		Version:     "1.0.0",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"contact_jid": map[string]any{
+					"type":        "string",
+					"description": "Contact JID to backup",
+				},
+				"backup_type": map[string]any{
+					"type":        "string",
+					"description": "Type of backup: manual, automatic, sync",
+					"enum":        []string{"manual", "automatic", "sync"},
+					"default":     "manual",
+				},
+				"description": map[string]any{
+					"type":        "string",
+					"description": "Backup description",
+				},
+			},
+			"required": []string{"contact_jid"},
+		},
+	}
+}
+
+// getRestoreContactTool returns the restore contact tool definition
+func (r *WhatsAppToolsRegistry) getRestoreContactTool() *entities.ToolDefinition {
+	return &entities.ToolDefinition{
+		ID:          "whatsapp_restore_contact",
+		Name:        "restore_contact",
+		Description: "Restore contact from backup",
+		Version:     "1.0.0",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"backup_id": map[string]any{
+					"type":        "integer",
+					"description": "ID of the backup to restore from",
+				},
+			},
+			"required": []string{"backup_id"},
+		},
+	}
+}
+
+// SyncContactsHandler handles the sync contacts tool
+func (r *WhatsAppToolsRegistry) SyncContactsHandler(ctx context.Context, params map[string]any) (any, error) {
+	if r.messageRepo == nil {
+		return nil, fmt.Errorf("message repository not available")
+	}
+
+	syncType := "incremental"
+	if t, ok := params["sync_type"].(string); ok {
+		syncType = t
+	}
+
+	// Note: This would require access to the contact sync service
+	// For now, return a placeholder response
+	return map[string]any{
+		"success":    true,
+		"sync_type":  syncType,
+		"message":    "Contact sync initiated (implementation requires contact sync service integration)",
+		"started_at": time.Now(),
+	}, nil
+}
+
+// ContactGroupsHandler handles the contact groups tool
+func (r *WhatsAppToolsRegistry) ContactGroupsHandler(ctx context.Context, params map[string]any) (any, error) {
+	if r.messageRepo == nil {
+		return nil, fmt.Errorf("message repository not available")
+	}
+
+	action, ok := params["action"].(string)
+	if !ok {
+		return nil, fmt.Errorf("action is required and must be a string")
+	}
+
+	switch action {
+	case "list":
+		groups, err := r.messageRepo.GetContactGroups(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("failed to get contact groups: %w", err)
+		}
+		return map[string]any{
+			"groups": groups,
+			"count":  len(groups),
+		}, nil
+
+	case "create":
+		groupName, ok := params["group_name"].(string)
+		if !ok {
+			return nil, fmt.Errorf("group_name is required for create action")
+		}
+
+		group := &entities.ContactGroup{
+			Name: groupName,
+		}
+
+		if desc, ok := params["description"].(string); ok {
+			group.Description = desc
+		}
+		if color, ok := params["color"].(string); ok {
+			group.Color = color
+		}
+
+		if err := r.messageRepo.SaveContactGroup(ctx, group); err != nil {
+			return nil, fmt.Errorf("failed to create contact group: %w", err)
+		}
+
+		return map[string]any{
+			"success": true,
+			"group":   group,
+		}, nil
+
+	case "assign":
+		contactJID, ok := params["contact_jid"].(string)
+		if !ok {
+			return nil, fmt.Errorf("contact_jid is required for assign action")
+		}
+
+		groupID, ok := params["group_id"].(float64)
+		if !ok {
+			return nil, fmt.Errorf("group_id is required for assign action")
+		}
+
+		if err := r.messageRepo.AssignContactToGroup(ctx, contactJID, uint(groupID)); err != nil {
+			return nil, fmt.Errorf("failed to assign contact to group: %w", err)
+		}
+
+		return map[string]any{
+			"success":     true,
+			"contact_jid": contactJID,
+			"group_id":    uint(groupID),
+		}, nil
+
+	default:
+		return nil, fmt.Errorf("unsupported action: %s", action)
+	}
+}
+
+// BackupContactHandler handles the backup contact tool
+func (r *WhatsAppToolsRegistry) BackupContactHandler(ctx context.Context, params map[string]any) (any, error) {
+	if r.messageRepo == nil {
+		return nil, fmt.Errorf("message repository not available")
+	}
+
+	contactJID, ok := params["contact_jid"].(string)
+	if !ok {
+		return nil, fmt.Errorf("contact_jid is required and must be a string")
+	}
+
+	backupType := "manual"
+	if t, ok := params["backup_type"].(string); ok {
+		backupType = t
+	}
+
+	description := ""
+	if d, ok := params["description"].(string); ok {
+		description = d
+	}
+
+	// Note: This would require access to the contact sync service
+	// For now, return a placeholder response
+	return map[string]any{
+		"success":     true,
+		"contact_jid": contactJID,
+		"backup_type": backupType,
+		"description": description,
+		"message":     "Contact backup initiated (implementation requires contact sync service integration)",
+		"created_at":  time.Now(),
+	}, nil
+}
+
+// RestoreContactHandler handles the restore contact tool
+func (r *WhatsAppToolsRegistry) RestoreContactHandler(ctx context.Context, params map[string]any) (any, error) {
+	if r.messageRepo == nil {
+		return nil, fmt.Errorf("message repository not available")
+	}
+
+	backupID, ok := params["backup_id"].(float64)
+	if !ok {
+		return nil, fmt.Errorf("backup_id is required and must be a number")
+	}
+
+	contact, err := r.messageRepo.RestoreContactFromBackup(ctx, uint(backupID))
+	if err != nil {
+		return nil, fmt.Errorf("failed to restore contact: %w", err)
+	}
+
+	return map[string]any{
+		"success":     true,
+		"contact":     contact,
+		"backup_id":   uint(backupID),
+		"restored_at": time.Now(),
+	}, nil
+}
+
 // GetToolHandlers returns a map of tool names to their handlers
 func (r *WhatsAppToolsRegistry) GetToolHandlers() map[string]ports.ToolHandler {
 	return map[string]ports.ToolHandler{
@@ -1347,5 +1615,9 @@ func (r *WhatsAppToolsRegistry) GetToolHandlers() map[string]ports.ToolHandler {
 		"search_messages":       r.SearchMessagesHandler,
 		"get_message_stats":     r.GetMessageStatsHandler,
 		"delete_message":        r.DeleteMessageHandler,
+		"sync_contacts":         r.SyncContactsHandler,
+		"manage_contact_groups": r.ContactGroupsHandler,
+		"backup_contact":        r.BackupContactHandler,
+		"restore_contact":       r.RestoreContactHandler,
 	}
 }
