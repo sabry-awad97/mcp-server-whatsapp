@@ -26,6 +26,32 @@ type WhatsAppService interface {
 	GetConnectionStatus(ctx context.Context) (ConnectionStatus, error)
 	CreateGroup(ctx context.Context, name string, participants []string) (*Group, error)
 	SendMediaMessage(ctx context.Context, phoneNumber, mediaPath, caption string) error
+	GetMe(ctx context.Context) (*UserProfile, error)
+}
+
+// UserProfile represents all metadata about a WhatsApp user/device session.
+type UserProfile struct {
+	// Identity
+	JID          string `json:"jid"`           // WhatsApp JID (unique identifier)
+	PhoneNumber  string `json:"phone_number"`  // Phone number with country code
+	Name         string `json:"name"`          // Display name (from contact or verified name)
+	PushName     string `json:"push_name"`     // Push notification name
+	BusinessName string `json:"business_name"` // Business name (if any)
+	VerifiedName string `json:"verified_name"` // Verified business display name
+
+	// Profile
+	Status string `json:"status"` // WhatsApp status message
+	Avatar string `json:"avatar"` // Avatar URL if available
+
+	// Device
+	DeviceID       string `json:"device_id"`       // Unique device identifier
+	DeviceName     string `json:"device_name"`     // Human-readable device name (Web/Android/iOS)
+	Platform       string `json:"platform"`        // Platform type
+	RegistrationID uint32 `json:"registration_id"` // WhatsApp registration ID
+
+	// Connection
+	IsConnected bool      `json:"is_connected"` // Current connection status
+	ConnectedAt time.Time `json:"connected_at"` // When the connection was established
 }
 
 // Contact represents a WhatsApp contact
@@ -150,6 +176,20 @@ func NewWhatsAppToolsRegistry(whatsappService WhatsAppService, messageRepo ports
 	}
 }
 
+// checkConnection verifies if WhatsApp is connected and returns appropriate error if not
+func (r *WhatsAppToolsRegistry) checkConnection(ctx context.Context) error {
+	status, err := r.whatsappService.GetConnectionStatus(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to check connection status: %w", err)
+	}
+
+	if !status.IsConnected {
+		return fmt.Errorf("WhatsApp is not connected. Please ensure the QR code has been scanned and the connection is established. Current status: %s", status.Status)
+	}
+
+	return nil
+}
+
 // GetTools returns all WhatsApp MCP tools
 func (r *WhatsAppToolsRegistry) GetTools() []*entities.ToolDefinition {
 	return []*entities.ToolDefinition{
@@ -162,6 +202,7 @@ func (r *WhatsAppToolsRegistry) GetTools() []*entities.ToolDefinition {
 		r.getConnectionStatusTool(),
 		r.getCreateGroupTool(),
 		r.getSendMediaMessageTool(),
+		r.getGetMeTool(),
 		r.getSearchMessagesTool(),
 		r.getMessageStatsTool(),
 		r.getDeleteMessageTool(),
@@ -785,10 +826,124 @@ func (r *WhatsAppToolsRegistry) getSendMediaMessageTool() *entities.ToolDefiniti
 	}
 }
 
+// getGetMeTool returns the get me tool definition
+func (r *WhatsAppToolsRegistry) getGetMeTool() *entities.ToolDefinition {
+	return &entities.ToolDefinition{
+		ID:          "whatsapp_get_me",
+		Name:        "get_me",
+		Description: "Get the current user's WhatsApp profile information including phone number, name, and connection status",
+		Version:     "1.0.0",
+		Category:    "whatsapp",
+		Tags:        []string{"profile", "user", "info"},
+		InputSchema: map[string]any{
+			"type":       "object",
+			"properties": map[string]any{},
+			"required":   []string{},
+		},
+		OutputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				// Identity
+				"jid": map[string]any{
+					"type":        "string",
+					"description": "WhatsApp JID (unique identifier)",
+				},
+				"phone_number": map[string]any{
+					"type":        "string",
+					"description": "Phone number with country code",
+				},
+				"name": map[string]any{
+					"type":        "string",
+					"description": "Display name (from contact or verified name)",
+				},
+				"push_name": map[string]any{
+					"type":        "string",
+					"description": "Push notification name",
+				},
+				"business_name": map[string]any{
+					"type":        "string",
+					"description": "Business name (if any)",
+				},
+				"verified_name": map[string]any{
+					"type":        "string",
+					"description": "Verified business display name",
+				},
+				// Profile
+				"status": map[string]any{
+					"type":        "string",
+					"description": "WhatsApp status message",
+				},
+				"avatar": map[string]any{
+					"type":        "string",
+					"description": "Avatar URL if available",
+				},
+				// Device
+				"device_id": map[string]any{
+					"type":        "string",
+					"description": "Unique device identifier",
+				},
+				"device_name": map[string]any{
+					"type":        "string",
+					"description": "Human-readable device name (Web/Android/iOS)",
+				},
+				"platform": map[string]any{
+					"type":        "string",
+					"description": "Platform type",
+				},
+				"registration_id": map[string]any{
+					"type":        "integer",
+					"description": "WhatsApp registration ID",
+				},
+				// Connection
+				"is_connected": map[string]any{
+					"type":        "boolean",
+					"description": "Current connection status",
+				},
+				"connected_at": map[string]any{
+					"type":        "string",
+					"description": "When the connection was established (ISO 8601 format)",
+				},
+			},
+		},
+		Examples: []entities.ToolExample{
+			{
+				Name:        "Get my profile",
+				Description: "Retrieve current user's WhatsApp profile information",
+				Input:       map[string]any{},
+				Output: map[string]any{
+					// Identity
+					"jid":           "1234567890@s.whatsapp.net",
+					"phone_number":  "+1234567890",
+					"name":          "John Doe",
+					"push_name":     "John",
+					"business_name": "",
+					"verified_name": "",
+					// Profile
+					"status": "Hey there! I am using WhatsApp.",
+					"avatar": "",
+					// Device
+					"device_id":       "abc123def456",
+					"device_name":     "MCP WhatsApp Server",
+					"platform":        "web",
+					"registration_id": 12345,
+					// Connection
+					"is_connected": true,
+					"connected_at": "2024-01-15T10:30:00Z",
+				},
+			},
+		},
+	}
+}
+
 // Tool handler implementations
 
 // SendMessageHandler handles the send message tool
 func (r *WhatsAppToolsRegistry) SendMessageHandler(ctx context.Context, params map[string]any) (any, error) {
+	// Check connection first
+	if err := r.checkConnection(ctx); err != nil {
+		return nil, err
+	}
+
 	phoneNumber, ok := params["phone_number"].(string)
 	if !ok {
 		return nil, fmt.Errorf("phone_number is required and must be a string")
@@ -812,6 +967,11 @@ func (r *WhatsAppToolsRegistry) SendMessageHandler(ctx context.Context, params m
 
 // SendBulkMessagesHandler handles the send bulk messages tool
 func (r *WhatsAppToolsRegistry) SendBulkMessagesHandler(ctx context.Context, params map[string]any) (any, error) {
+	// Check connection first
+	if err := r.checkConnection(ctx); err != nil {
+		return nil, err
+	}
+
 	// Extract recipients from parameters
 	recipientsRaw, ok := params["recipients"]
 	if !ok {
@@ -1049,6 +1209,11 @@ func (r *WhatsAppToolsRegistry) GetMessageStatusHandler(ctx context.Context, par
 
 // GetContactsHandler handles the get contacts tool
 func (r *WhatsAppToolsRegistry) GetContactsHandler(ctx context.Context, params map[string]any) (any, error) {
+	// Check connection first
+	if err := r.checkConnection(ctx); err != nil {
+		return nil, err
+	}
+
 	contacts, err := r.whatsappService.GetContacts(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get contacts: %w", err)
@@ -1062,7 +1227,12 @@ func (r *WhatsAppToolsRegistry) GetContactsHandler(ctx context.Context, params m
 
 // GetChatsHandler handles the get chats tool
 func (r *WhatsAppToolsRegistry) GetChatsHandler(ctx context.Context, params map[string]any) (any, error) {
-	limit := 20 // default
+	// Check connection first
+	if err := r.checkConnection(ctx); err != nil {
+		return nil, err
+	}
+
+	limit := 20 // Default limit
 	if l, ok := params["limit"].(float64); ok {
 		limit = int(l)
 	}
@@ -1079,6 +1249,11 @@ func (r *WhatsAppToolsRegistry) GetChatsHandler(ctx context.Context, params map[
 
 // GetChatHistoryHandler handles the get chat history tool
 func (r *WhatsAppToolsRegistry) GetChatHistoryHandler(ctx context.Context, params map[string]any) (any, error) {
+	// Check connection first
+	if err := r.checkConnection(ctx); err != nil {
+		return nil, err
+	}
+
 	chatID, ok := params["chat_id"].(string)
 	if !ok {
 		return nil, fmt.Errorf("chat_id is required and must be a string")
@@ -1145,6 +1320,11 @@ func (r *WhatsAppToolsRegistry) CreateGroupHandler(ctx context.Context, params m
 
 // SendMediaMessageHandler handles the send media message tool
 func (r *WhatsAppToolsRegistry) SendMediaMessageHandler(ctx context.Context, params map[string]any) (any, error) {
+	// Check connection first
+	if err := r.checkConnection(ctx); err != nil {
+		return nil, err
+	}
+
 	phoneNumber, ok := params["phone_number"].(string)
 	if !ok {
 		return nil, fmt.Errorf("phone_number is required and must be a string")
@@ -1168,6 +1348,47 @@ func (r *WhatsAppToolsRegistry) SendMediaMessageHandler(ctx context.Context, par
 		"success":    true,
 		"message_id": fmt.Sprintf("media_%d", time.Now().UnixNano()),
 		"media_type": "unknown", // This would be determined by the service
+	}, nil
+}
+
+// GetMeHandler handles the get me tool
+func (r *WhatsAppToolsRegistry) GetMeHandler(ctx context.Context, params map[string]any) (any, error) {
+	// Note: GetMe doesn't require connection check as it can provide basic info even when disconnected
+	profile, err := r.whatsappService.GetMe(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get user profile: %w", err)
+	}
+
+	// Format connected_at time
+	var connectedAtStr string
+	if profile.ConnectedAt.IsZero() {
+		connectedAtStr = ""
+	} else {
+		connectedAtStr = profile.ConnectedAt.Format(time.RFC3339)
+	}
+
+	return map[string]any{
+		// Identity
+		"jid":           profile.JID,
+		"phone_number":  profile.PhoneNumber,
+		"name":          profile.Name,
+		"push_name":     profile.PushName,
+		"business_name": profile.BusinessName,
+		"verified_name": profile.VerifiedName,
+
+		// Profile
+		"status": profile.Status,
+		"avatar": profile.Avatar,
+
+		// Device
+		"device_id":       profile.DeviceID,
+		"device_name":     profile.DeviceName,
+		"platform":        profile.Platform,
+		"registration_id": profile.RegistrationID,
+
+		// Connection
+		"is_connected": profile.IsConnected,
+		"connected_at": connectedAtStr,
 	}, nil
 }
 
@@ -1612,6 +1833,7 @@ func (r *WhatsAppToolsRegistry) GetToolHandlers() map[string]ports.ToolHandler {
 		"get_connection_status": r.GetConnectionStatusHandler,
 		"create_group":          r.CreateGroupHandler,
 		"send_media_message":    r.SendMediaMessageHandler,
+		"get_me":                r.GetMeHandler,
 		"search_messages":       r.SearchMessagesHandler,
 		"get_message_stats":     r.GetMessageStatsHandler,
 		"delete_message":        r.DeleteMessageHandler,

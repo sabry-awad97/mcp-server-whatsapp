@@ -32,7 +32,7 @@ export class EnhancedChatCLI {
     private readonly chatService: IChatService,
     private readonly mcpService: IMCPService,
     private readonly inputHandler: IInputHandler,
-    private readonly outputFormatter: IEnhancedOutputFormatter,
+    private readonly outputFormatter: IEnhancedOutputFormatter
   ) {
     this.chat = Chat.create();
     this.config = Configuration.default();
@@ -54,24 +54,24 @@ export class EnhancedChatCLI {
     if (!isAvailable) {
       console.log(
         this.outputFormatter.formatError(
-          "Google Gemini requires an API key. Please set GOOGLE_GENERATIVE_AI_API_KEY environment variable.",
-        ),
+          "Google Gemini requires an API key. Please set GOOGLE_GENERATIVE_AI_API_KEY environment variable."
+        )
       );
       console.log(
         this.outputFormatter.formatInfo(
-          "Get your API key from: https://makersuite.google.com/app/apikey",
-        ),
+          "Get your API key from: https://makersuite.google.com/app/apikey"
+        )
       );
       console.log(
         this.outputFormatter.formatInfo(
-          "You can still use the CLI, but AI responses may fail.",
-        ),
+          "You can still use the CLI, but AI responses may fail."
+        )
       );
     } else {
       console.log(
         this.outputFormatter.formatSuccess(
-          `Connected to Google Gemini with model: ${this.selectedModel}`,
-        ),
+          `Connected to Google Gemini with model: ${this.selectedModel}`
+        )
       );
     }
 
@@ -80,8 +80,8 @@ export class EnhancedChatCLI {
       console.log(
         this.outputFormatter.formatToolsSummary(
           this.toolMapping.toolMapping,
-          this.serverClients,
-        ),
+          this.serverClients
+        )
       );
     }
 
@@ -98,7 +98,7 @@ export class EnhancedChatCLI {
         }
       } catch (error) {
         console.log(
-          this.outputFormatter.formatError("An unexpected error occurred"),
+          this.outputFormatter.formatError("An unexpected error occurred")
         );
         console.error(error);
       }
@@ -110,27 +110,27 @@ export class EnhancedChatCLI {
   private async initializeMCPServers(): Promise<void> {
     try {
       console.log(
-        this.outputFormatter.formatInfo("Initializing MCP servers..."),
+        this.outputFormatter.formatInfo("Initializing MCP servers...")
       );
 
       const connectionResult = await this.mcpService.connectToServers(
-        this.mcpConfig,
+        this.mcpConfig
       );
       this.serverClients = connectionResult.serverClients;
 
       console.log(
-        this.outputFormatter.formatMCPConnectionResult(connectionResult),
+        this.outputFormatter.formatMCPConnectionResult(connectionResult)
       );
 
       if (connectionResult.connectedCount > 0) {
         this.toolMapping = this.mcpService.createToolMapping(
           connectionResult.serverClients,
-          connectionResult.allTools,
+          connectionResult.allTools
         );
       }
     } catch (error) {
       console.log(
-        this.outputFormatter.formatError("Failed to initialize MCP servers"),
+        this.outputFormatter.formatError("Failed to initialize MCP servers")
       );
       console.error(error);
     }
@@ -139,7 +139,7 @@ export class EnhancedChatCLI {
   private async selectModel(): Promise<void> {
     try {
       console.log(
-        this.outputFormatter.formatInfo("Loading available models..."),
+        this.outputFormatter.formatInfo("Loading available models...")
       );
 
       // Get available Google Gemini models
@@ -147,21 +147,19 @@ export class EnhancedChatCLI {
 
       if (availableModels.length === 0) {
         console.log(
-          this.outputFormatter.formatError(
-            "No Google Gemini models available.",
-          ),
+          this.outputFormatter.formatError("No Google Gemini models available.")
         );
         console.log(
           this.outputFormatter.formatInfo(
-            "Make sure your Google API key is configured correctly.",
-          ),
+            "Make sure your Google API key is configured correctly."
+          )
         );
         return;
       }
 
       // Show current model if it exists in the list
       const currentModelIndex = availableModels.findIndex(
-        (model) => model.value === this.config.model,
+        (model) => model.value === this.config.model
       );
 
       const { selectedModel } = await inquirer.prompt([
@@ -184,8 +182,8 @@ export class EnhancedChatCLI {
       console.log(this.outputFormatter.formatError("Failed to load models"));
       console.log(
         this.outputFormatter.formatInfo(
-          `Using default model: ${this.config.model}`,
-        ),
+          `Using default model: ${this.config.model}`
+        )
       );
     }
   }
@@ -240,11 +238,11 @@ export class EnhancedChatCLI {
       case "list-tools":
         if (this.toolMapping) {
           console.log(
-            this.outputFormatter.formatToolsList(this.toolMapping.toolMapping),
+            this.outputFormatter.formatToolsList(this.toolMapping.toolMapping)
           );
         } else {
           console.log(
-            this.outputFormatter.formatInfo("No MCP tools available"),
+            this.outputFormatter.formatInfo("No MCP tools available")
           );
         }
         break;
@@ -252,11 +250,11 @@ export class EnhancedChatCLI {
       case "list-servers":
         if (this.serverClients.length > 0) {
           console.log(
-            this.outputFormatter.formatServersList(this.serverClients),
+            this.outputFormatter.formatServersList(this.serverClients)
           );
         } else {
           console.log(
-            this.outputFormatter.formatInfo("No MCP servers connected"),
+            this.outputFormatter.formatInfo("No MCP servers connected")
           );
         }
         break;
@@ -273,12 +271,12 @@ export class EnhancedChatCLI {
 
       default:
         console.log(
-          this.outputFormatter.formatError(`Unknown command: /${command}`),
+          this.outputFormatter.formatError(`Unknown command: /${command}`)
         );
         console.log(
           this.outputFormatter.formatInfo(
-            "Type /help to see available commands",
-          ),
+            "Type /help to see available commands"
+          )
         );
     }
   }
@@ -286,33 +284,33 @@ export class EnhancedChatCLI {
   private async handleModelCommand(args: string[]): Promise<void> {
     if (args.length === 0) {
       console.log(
-        this.outputFormatter.formatInfo(`Current model: ${this.config.model}`),
+        this.outputFormatter.formatInfo(`Current model: ${this.config.model}`)
       );
     } else {
       const newModel = args[0];
       if (!newModel) {
         console.log(
-          this.outputFormatter.formatError("Model name cannot be empty"),
+          this.outputFormatter.formatError("Model name cannot be empty")
         );
         return;
       }
       console.log(
         this.outputFormatter.formatInfo(
-          `Checking model availability: ${newModel}`,
-        ),
+          `Checking model availability: ${newModel}`
+        )
       );
 
       const isAvailable = await this.chatService.isModelAvailable(newModel);
       if (isAvailable) {
         this.config = Configuration.withModel(newModel);
         console.log(
-          this.outputFormatter.formatSuccess(`Model changed to: ${newModel}`),
+          this.outputFormatter.formatSuccess(`Model changed to: ${newModel}`)
         );
       } else {
         console.log(
           this.outputFormatter.formatError(
-            `Model '${newModel}' is not available`,
-          ),
+            `Model '${newModel}' is not available`
+          )
         );
       }
     }
@@ -340,17 +338,16 @@ export class EnhancedChatCLI {
       // Prepare messages for AI with system prompt
       const systemPrompt = {
         role: "system" as const,
-        content: `You are a helpful AI assistant. You have access to tools, but only use them when specifically needed.
+        content: `You are a helpful AI assistant with access to various tools and services. Use tools thoughtfully and only when they add value to your response.
 
-For simple greetings like "hi", "hello", or general conversation, just respond naturally without using any tools.
+Guidelines for tool usage:
+- For casual conversation, greetings, or general questions, respond naturally without tools
+- Use tools when the user explicitly requests functionality that requires them
+- Use tools when they would provide accurate, real-time, or specific information the user needs
+- Always explain what you're doing when using tools
+- If a tool fails or isn't available, provide helpful alternatives or explanations
 
-Only use tools when the user explicitly asks for something that requires them, such as:
-- Time conversions or timezone queries
-- File operations  
-- Data lookups
-- Specific calculations
-
-Respond conversationally and helpfully.`,
+Be conversational, helpful, and transparent about your capabilities and limitations.`,
       };
 
       const userMessage = { role: "user" as const, content: input };
@@ -378,7 +375,7 @@ Respond conversationally and helpfully.`,
         onStepFinish: async ({ toolResults }) => {
           if (toolResults.length) {
             console.log(
-              "\n" + this.outputFormatter.formatToolResult(toolResults),
+              "\n" + this.outputFormatter.formatToolResult(toolResults)
             );
           }
         },
@@ -389,10 +386,14 @@ Respond conversationally and helpfully.`,
 
       for await (const delta of result.textStream) {
         if (!hasContent) {
+          // Clear the thinking indicator before first content
+          process.stdout.write("\r\x1b[K");
           hasContent = true;
         }
         fullResponse += delta;
         process.stdout.write(delta);
+        // Force flush the output buffer
+        await new Promise((resolve) => process.nextTick(resolve));
       }
 
       if (hasContent) {
@@ -413,29 +414,29 @@ Respond conversationally and helpfully.`,
           timestamp: new Date(),
         });
       } else {
-        console.log(
-          "\r\x1b[K" + this.outputFormatter.formatError("No response received"),
-        );
+        // Clear thinking indicator and show error
+        process.stdout.write("\r\x1b[K");
+        console.log(this.outputFormatter.formatError("No response received"));
       }
     } catch (error: any) {
       console.log(
         "\r\x1b[K" +
           this.outputFormatter.formatError(
-            error.message || "Failed to get AI response",
-          ),
+            error.message || "Failed to get AI response"
+          )
       );
 
       if (error.code === "CONNECTION_ERROR") {
         console.log(
           this.outputFormatter.formatInfo(
-            "Make sure Ollama is running: ollama serve",
-          ),
+            "Make sure Ollama is running: ollama serve"
+          )
         );
       } else if (error.code === "MODEL_ERROR") {
         console.log(
           this.outputFormatter.formatInfo(
-            `Try installing the model: ollama pull ${this.config.model}`,
-          ),
+            `Try installing the model: ollama pull ${this.config.model}`
+          )
         );
       }
     }
@@ -444,7 +445,7 @@ Respond conversationally and helpfully.`,
   private async cleanup(): Promise<void> {
     if (this.serverClients.length > 0) {
       console.log(
-        this.outputFormatter.formatInfo("Disconnecting MCP servers..."),
+        this.outputFormatter.formatInfo("Disconnecting MCP servers...")
       );
       await this.mcpService.disconnectServers(this.serverClients);
     }

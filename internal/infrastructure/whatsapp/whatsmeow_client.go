@@ -23,15 +23,17 @@ import (
 	"github.com/sabry-awad97/mcp-server-whatsapp/internal/infrastructure/tools"
 )
 
-// WhatsmeowClient wraps the whatsmeow client with our interface
+// WhatsmeowClient implements WhatsApp operations using whatsmeow library
 type WhatsmeowClient struct {
 	client      *whatsmeow.Client
-	logger      zerolog.Logger
-	container   *sqlstore.Container
 	device      *store.Device
+	container   *sqlstore.Container
+	logger      zerolog.Logger
+	config      WhatsmeowConfig
+	messageRepo ports.MessageRepository
 	connected   bool
 	qrService   *qr.QRService
-	messageRepo ports.MessageRepository
+	connectedAt *time.Time // Track when the connection was established
 }
 
 // WhatsmeowConfig holds configuration for the WhatsApp client
@@ -102,10 +104,15 @@ func (w *WhatsmeowClient) setupEventHandlers() {
 		switch v := evt.(type) {
 		case *events.Connected:
 			w.connected = true
-			w.logger.Info().Msg("WhatsApp client connected")
+			now := time.Now()
+			w.connectedAt = &now
+			w.logger.Info().
+				Time("connected_at", now).
+				Msg("WhatsApp client connected")
 
 		case *events.Disconnected:
 			w.connected = false
+			w.connectedAt = nil
 			w.logger.Info().Msg("WhatsApp client disconnected")
 
 		case *events.LoggedOut:
@@ -466,19 +473,49 @@ func (w *WhatsmeowClient) GetChatHistory(ctx context.Context, chatID string, lim
 		return nil, fmt.Errorf("WhatsApp client is not connected")
 	}
 
-	// Parse chat ID to JID
-	_, err := types.ParseJID(chatID)
+	// Parse chat ID to JID to validate format
+	jid, err := types.ParseJID(chatID)
 	if err != nil {
 		return nil, fmt.Errorf("invalid chat ID: %w", err)
 	}
 
-	// Note: Getting message history requires implementing message storage
-	// whatsmeow provides events for incoming messages, but doesn't store them
-	w.logger.Warn().
-		Str("chat_id", chatID).
-		Msg("GetChatHistory not fully implemented - requires local message storage")
+	// Get messages from the repository
+	if w.messageRepo == nil {
+		w.logger.Warn().Msg("Message repository not available")
+		return []tools.Message{}, nil
+	}
 
-	return []tools.Message{}, nil
+	// Retrieve messages from database
+	messages, err := w.messageRepo.GetMessagesByChat(ctx, jid.String(), limit, 0)
+	if err != nil {
+		w.logger.Error().
+			Err(err).
+			Str("chat_id", chatID).
+			Msg("Failed to retrieve messages from repository")
+		return nil, fmt.Errorf("failed to retrieve messages: %w", err)
+	}
+
+	// Convert domain messages to tools messages
+	toolsMessages := make([]tools.Message, len(messages))
+	for i, msg := range messages {
+		toolsMessages[i] = tools.Message{
+			ID:        msg.MessageID,
+			ChatID:    msg.ChatID,
+			From:      msg.FromJID,
+			To:        msg.ToJID,
+			Content:   msg.Content,
+			Type:      string(msg.Type),
+			Timestamp: msg.Timestamp,
+			IsFromMe:  msg.Direction == entities.MessageDirectionOutbound,
+		}
+	}
+
+	w.logger.Info().
+		Str("chat_id", chatID).
+		Int("message_count", len(toolsMessages)).
+		Msg("Retrieved chat history from local storage")
+
+	return toolsMessages, nil
 }
 
 // GetConnectionStatus returns the current connection status
@@ -494,6 +531,78 @@ func (w *WhatsmeowClient) GetConnectionStatus(ctx context.Context) (tools.Connec
 		Status:      w.getStatusString(),
 		LastSeen:    time.Now(), // Would track actual last activity
 	}, nil
+}
+
+// GetMe returns the current user's WhatsApp profile information
+func (w *WhatsmeowClient) GetMe(ctx context.Context) (*tools.UserProfile, error) {
+	// Note: We can provide basic profile info even when disconnected
+	// if we have stored device/session information
+
+	var profile tools.UserProfile
+
+	// Identity - Get basic information from the store
+	if w.client.Store.ID != nil {
+		profile.JID = w.client.Store.ID.String()
+		profile.PhoneNumber = "+" + w.client.Store.ID.User
+	}
+
+	// Get push name from the device
+	if w.device != nil {
+		profile.PushName = w.device.PushName
+	}
+
+	// Use push name as display name
+	profile.Name = profile.PushName
+	if profile.Name == "" {
+		profile.Name = "WhatsApp User"
+	}
+
+	// Business information (not available for own account in whatsmeow)
+	profile.BusinessName = w.client.Store.BusinessName
+	profile.VerifiedName = ""
+
+	// Profile information
+	profile.Status = "Hey there! I am using WhatsApp." // Default status
+
+	// Get profile picture URL (only if connected)
+	profile.Avatar = ""
+	if w.IsConnected() && w.client.Store.ID != nil {
+		if pictureInfo, err := w.client.GetProfilePictureInfo(*w.client.Store.ID, &whatsmeow.GetProfilePictureParams{
+			Preview: false, // Get full resolution
+		}); err == nil && pictureInfo != nil {
+			profile.Avatar = pictureInfo.URL
+		} else {
+			w.logger.Debug().Err(err).Msg("Could not get profile picture info")
+		}
+	}
+
+	// Device information
+	if w.device != nil {
+		profile.DeviceID = fmt.Sprintf("%x", w.device.AdvSecretKey) // Use a device-specific identifier (hex format)
+		profile.RegistrationID = w.device.RegistrationID
+	}
+
+	profile.DeviceName = "MCP WhatsApp Server" // This could be configurable from config
+	profile.Platform = "web"                   // Since we're using WhatsApp Web protocol
+
+	// Connection information
+	profile.IsConnected = w.IsConnected()
+	if w.connectedAt != nil {
+		profile.ConnectedAt = *w.connectedAt
+	} else {
+		profile.ConnectedAt = time.Time{} // Zero time if never connected
+	}
+
+	w.logger.Debug().
+		Str("jid", profile.JID).
+		Str("phone_number", profile.PhoneNumber).
+		Str("push_name", profile.PushName).
+		Str("device_name", profile.DeviceName).
+		Str("platform", profile.Platform).
+		Bool("is_connected", profile.IsConnected).
+		Msg("Retrieved comprehensive user profile information")
+
+	return &profile, nil
 }
 
 // CreateGroup creates a new WhatsApp group

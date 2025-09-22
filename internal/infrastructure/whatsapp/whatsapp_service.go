@@ -277,6 +277,27 @@ func (s *WhatsAppService) HealthCheck(ctx context.Context) error {
 	return nil
 }
 
+// GetMe returns the current user's WhatsApp profile information
+func (s *WhatsAppService) GetMe(ctx context.Context) (*tools.UserProfile, error) {
+	s.logger.Debug().Msg("Getting current user profile")
+
+	profile, err := s.client.GetMe(ctx)
+	if err != nil {
+		s.logger.Error().
+			Err(err).
+			Msg("Failed to get user profile")
+		return nil, err
+	}
+
+	s.logger.Debug().
+		Str("jid", profile.JID).
+		Str("phone_number", profile.PhoneNumber).
+		Str("name", profile.Name).
+		Msg("User profile retrieved")
+
+	return profile, nil
+}
+
 // GetStats returns service statistics
 func (s *WhatsAppService) GetStats() map[string]any {
 	return map[string]any{
