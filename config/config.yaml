@@ -31,37 +31,6 @@ security:
   enable_auth: false
   api_keys: []
 
-whatsapp:
-  # Set to true to use real WhatsApp integration, false for mock service
-  use_real_client: true
-  
-  # Database path for storing WhatsApp session data
-  database_path: "./whatsapp_session.db"
-  
-  # Device name shown in WhatsApp Web sessions
-  device_name: "MCP WhatsApp Server"
-  
-  # Connection timeout in seconds
-  connection_timeout: 60
-  
-  # QR code configuration
-  qr_port: 8081
-  auto_open_qr: true
-  
-  # Rate limiting for WhatsApp API calls
-  rate_limit:
-    messages_per_minute: 60
-    bulk_batch_size: 10
-    delay_between_batches: 1000 # milliseconds
-    requests: 100
-    window: "1m"
-    burst_limit: 10
-  
-  metadata:
-    author: "Sabry Awad"
-    license: "MIT"
-    homepage: "https://github.com/sabry-awad97/mcp-server-whatsapp"
-
 database:
   type: "sqlite"  # sqlite, postgres, mysql
   dsn: "mcp_server.db"
@@ -71,20 +40,25 @@ database:
   auto_migrate: true
 
 whatsapp:
-  provider: "mock"  # mock, business_api, cloud_api
-  api_key: ""       # Set via environment variable MCP_WHATSAPP_API_KEY
-  api_secret: ""    # Set via environment variable MCP_WHATSAPP_API_SECRET
+  provider: "whatsmeow"  # mock, business_api, cloud_api, whatsmeow
+  api_key: ""       # Not required for whatsmeow provider
+  api_secret: ""    # Not required for whatsmeow provider
   base_url: "https://graph.facebook.com/v18.0"
   webhook_url: ""
-  phone_number: ""  # Your WhatsApp Business phone number
+  phone_number: ""  # Will be detected after QR scan
   
   timeouts:
     request: "30s"
+    connection: "60s"
+    qr_scan: "300s"
+    reconnect: "30s"
+    tool_execution: "60s"
   
   rate_limit:
     enabled: true
-    requests: 80      # WhatsApp Business API limit
+    requests: 80      # WhatsApp rate limit
     window: "1m"
+    burst_limit: 10
   
   features:
     media_messages: true
@@ -94,9 +68,26 @@ whatsapp:
     contact_sync: true
     message_history: true
   
+  whatsmeow:
+    database_path: "./whatsapp_session.db"
+    device_name: "MCP WhatsApp Server"
+    log_level: "info"
+    auto_open_qr: true
+    session_timeout: "24h"
+    retry_attempts: 3
+    retry_delay: "5s"
+  
+  qr_service:
+    port: 8081
+    timeout: "2m"
+    countdown_update: "1s"
+    auto_open: true
+    theme: "auto"
+  
   metadata:
-    business_name: ""
-    business_description: ""
+    author: "Sabry Awad"
+    license: "MIT"
+    homepage: "https://github.com/sabry-awad97/mcp-server-whatsapp"
 
 logging:
   level: "info"           # debug, info, warn, error

@@ -99,7 +99,12 @@ func (dm *DatabaseManager) Initialize() error {
 		}
 	}
 
-	// Create optimal indexes if optimization is enabled
+	// Ensure schema is up to date first
+	if err := dm.EnsureSchema(ctx); err != nil {
+		return fmt.Errorf("failed to ensure schema: %w", err)
+	}
+
+	// Create optimal indexes if optimization is enabled (after schema is ready)
 	if dm.config.Features.EnableOptimization {
 		dm.logger.Info().Msg("Creating optimal indexes")
 		if err := dm.optimizer.CreateOptimalIndexes(ctx); err != nil {

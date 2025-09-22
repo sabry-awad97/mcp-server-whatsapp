@@ -471,8 +471,9 @@ func validateConfig(config *Config) error {
 		return fmt.Errorf("whatsapp.provider is required")
 	}
 
-	if config.WhatsApp.Provider != "mock" && config.WhatsApp.APIKey == "" {
-		return fmt.Errorf("whatsapp.api_key is required for non-mock providers")
+	// API key is only required for business/cloud API providers, not for whatsmeow
+	if config.WhatsApp.Provider != "mock" && config.WhatsApp.Provider != "whatsmeow" && config.WhatsApp.APIKey == "" {
+		return fmt.Errorf("whatsapp.api_key is required for business_api and cloud_api providers")
 	}
 
 	// Validate logging config

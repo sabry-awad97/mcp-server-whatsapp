@@ -370,14 +370,29 @@ Supported Tools:
 }
 
 func initializeWhatsAppService(cfg *config.Config, logger *logging.ZerologLogger) (tools.WhatsAppService, ports.MessageRepository, error) {
-	// Initialize database service
-	dbService, err := database.NewDatabaseService(cfg.Database)
+	// Initialize database manager with optimization features
+	dbConfig := database.DefaultDatabaseConfig()
+	dbConfig.Pool.DatabasePath = cfg.Database.DSN
+	dbConfig.Pool.MaxOpenConns = cfg.Database.MaxOpenConns
+	dbConfig.Pool.MaxIdleConns = cfg.Database.MaxIdleConns
+
+	if cfg.Database.MaxLifetime != "" {
+		maxLifetime, err := time.ParseDuration(cfg.Database.MaxLifetime)
+		if err == nil {
+			dbConfig.Pool.ConnMaxLifetime = maxLifetime
+		}
+	}
+
+	// Create zerolog logger for database manager
+	zerologLogger := logger.GetZerolog()
+
+	dbManager, err := database.NewDatabaseManager(dbConfig, zerologLogger)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to initialize database: %w", err)
 	}
 
 	// Create message repository
-	messageRepo := database.NewGormMessageRepository(dbService.GetDB())
+	messageRepo := database.NewGormMessageRepository(dbManager.GetDB())
 
 	// Get whatsmeow configuration from centralized config
 	whatsmeowCfg := cfg.GetWhatsmeowConfig()
@@ -393,7 +408,7 @@ func initializeWhatsAppService(cfg *config.Config, logger *logging.ZerologLogger
 	}
 
 	// Create zerolog logger for whatsmeow
-	zerologLogger := logger.GetZerolog()
+	zerologLogger = logger.GetZerolog()
 
 	service, err := whatsapp.NewWhatsAppService(whatsmeowConfig, zerologLogger, messageRepo)
 	if err != nil {
