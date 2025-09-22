@@ -703,11 +703,11 @@ func (w *WhatsmeowClient) handleMessageReceipt(evt *events.Receipt) {
 			// Update message status based on receipt type
 			var status entities.MessageStatus
 			switch evt.Type {
-			case events.ReceiptTypeDelivered:
+			case types.ReceiptTypeDelivered:
 				status = entities.MessageStatusDelivered
-			case events.ReceiptTypeRead:
+			case types.ReceiptTypeRead:
 				status = entities.MessageStatusRead
-			case events.ReceiptTypeReadSelf:
+			case types.ReceiptTypeReadSelf:
 				status = entities.MessageStatusRead
 			default:
 				continue // Skip unknown receipt types
