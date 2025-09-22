@@ -118,7 +118,7 @@ type MessageStatus struct {
 	Error         string                 `json:"error,omitempty"`
 	MessageType   string                 `json:"message_type"`   // text, image, audio, video, document
 	MessageLength int                    `json:"message_length"` // character count for text messages
-	Metadata      map[string]interface{} `json:"metadata,omitempty"`
+	Metadata      map[string]any `json:"metadata,omitempty"`
 	ReadReceipts  []ReadReceipt          `json:"read_receipts,omitempty"`
 	DeliveryInfo  *DeliveryInfo          `json:"delivery_info,omitempty"`
 }
@@ -138,7 +138,7 @@ type DeliveryInfo struct {
 	RetryCount    int                    `json:"retry_count"`
 	Cost          float64                `json:"cost,omitempty"`
 	Provider      string                 `json:"provider,omitempty"`
-	NetworkInfo   map[string]interface{} `json:"network_info,omitempty"`
+	NetworkInfo   map[string]any `json:"network_info,omitempty"`
 }
 
 // NewWhatsAppToolsRegistry creates a new WhatsApp tools registry
@@ -230,33 +230,33 @@ func (r *WhatsAppToolsRegistry) getSendBulkMessagesTool() *entities.ToolDefiniti
 		ID:          "whatsapp_send_bulk_messages",
 		Name:        "send_bulk_messages",
 		Description: "Send messages to multiple WhatsApp contacts in bulk with rate limiting and progress tracking",
-		InputSchema: map[string]interface{}{
+		InputSchema: map[string]any{
 			"type": "object",
-			"properties": map[string]interface{}{
-				"recipients": map[string]interface{}{
+			"properties": map[string]any{
+				"recipients": map[string]any{
 					"type":        "array",
 					"description": "List of recipients with their phone numbers and messages",
-					"items": map[string]interface{}{
+					"items": map[string]any{
 						"type": "object",
-						"properties": map[string]interface{}{
-							"phone_number": map[string]interface{}{
+						"properties": map[string]any{
+							"phone_number": map[string]any{
 								"type":        "string",
 								"description": "Recipient's phone number in international format (e.g., +1234567890)",
 								"pattern":     "^\\+[1-9]\\d{1,14}$",
 							},
-							"message": map[string]interface{}{
+							"message": map[string]any{
 								"type":        "string",
 								"description": "Message text to send to this recipient",
 								"maxLength":   4096,
 							},
-							"variables": map[string]interface{}{
+							"variables": map[string]any{
 								"type":        "object",
 								"description": "Variables for message template substitution (optional)",
-								"additionalProperties": map[string]interface{}{
+								"additionalProperties": map[string]any{
 									"type": "string",
 								},
 							},
-							"priority": map[string]interface{}{
+							"priority": map[string]any{
 								"type":        "string",
 								"description": "Message priority level",
 								"enum":        []string{"high", "normal", "low"},
@@ -268,26 +268,26 @@ func (r *WhatsAppToolsRegistry) getSendBulkMessagesTool() *entities.ToolDefiniti
 					"minItems": 1,
 					"maxItems": 1000, // Reasonable limit for bulk operations
 				},
-				"batch_size": map[string]interface{}{
+				"batch_size": map[string]any{
 					"type":        "integer",
 					"description": "Number of messages to process in each batch (optional)",
 					"minimum":     1,
 					"maximum":     100,
 					"default":     10,
 				},
-				"delay_between_batches": map[string]interface{}{
+				"delay_between_batches": map[string]any{
 					"type":        "integer",
 					"description": "Delay in milliseconds between batches (optional)",
 					"minimum":     0,
 					"maximum":     60000,
 					"default":     1000,
 				},
-				"retry_failed": map[string]interface{}{
+				"retry_failed": map[string]any{
 					"type":        "boolean",
 					"description": "Whether to retry failed messages (optional)",
 					"default":     true,
 				},
-				"max_retries": map[string]interface{}{
+				"max_retries": map[string]any{
 					"type":        "integer",
 					"description": "Maximum number of retries for failed messages (optional)",
 					"minimum":     0,
@@ -297,62 +297,62 @@ func (r *WhatsAppToolsRegistry) getSendBulkMessagesTool() *entities.ToolDefiniti
 			},
 			"required": []string{"recipients"},
 		},
-		OutputSchema: map[string]interface{}{
+		OutputSchema: map[string]any{
 			"type": "object",
-			"properties": map[string]interface{}{
-				"total_messages": map[string]interface{}{
+			"properties": map[string]any{
+				"total_messages": map[string]any{
 					"type":        "integer",
 					"description": "Total number of messages processed",
 				},
-				"successful_sent": map[string]interface{}{
+				"successful_sent": map[string]any{
 					"type":        "integer",
 					"description": "Number of messages sent successfully",
 				},
-				"failed": map[string]interface{}{
+				"failed": map[string]any{
 					"type":        "integer",
 					"description": "Number of messages that failed to send",
 				},
-				"rate_limit_hits": map[string]interface{}{
+				"rate_limit_hits": map[string]any{
 					"type":        "integer",
 					"description": "Number of times rate limit was hit",
 				},
-				"processing_time": map[string]interface{}{
+				"processing_time": map[string]any{
 					"type":        "string",
 					"description": "Total processing time",
 				},
-				"estimated_cost": map[string]interface{}{
+				"estimated_cost": map[string]any{
 					"type":        "number",
 					"description": "Estimated cost for the bulk operation",
 				},
-				"results": map[string]interface{}{
+				"results": map[string]any{
 					"type":        "array",
 					"description": "Detailed results for each message",
-					"items": map[string]interface{}{
+					"items": map[string]any{
 						"type": "object",
-						"properties": map[string]interface{}{
-							"phone_number": map[string]interface{}{
+						"properties": map[string]any{
+							"phone_number": map[string]any{
 								"type":        "string",
 								"description": "Recipient's phone number",
 							},
-							"message_id": map[string]interface{}{
+							"message_id": map[string]any{
 								"type":        "string",
 								"description": "Message ID if sent successfully",
 							},
-							"status": map[string]interface{}{
+							"status": map[string]any{
 								"type":        "string",
 								"description": "Message status",
 								"enum":        []string{"sent", "failed", "pending", "rate_limited"},
 							},
-							"error": map[string]interface{}{
+							"error": map[string]any{
 								"type":        "string",
 								"description": "Error message if failed",
 							},
-							"sent_at": map[string]interface{}{
+							"sent_at": map[string]any{
 								"type":        "string",
 								"description": "Timestamp when message was sent",
 								"format":      "date-time",
 							},
-							"retry_count": map[string]interface{}{
+							"retry_count": map[string]any{
 								"type":        "integer",
 								"description": "Number of retry attempts",
 							},
@@ -374,22 +374,22 @@ func (r *WhatsAppToolsRegistry) getGetMessageStatusTool() *entities.ToolDefiniti
 		ID:          "whatsapp_get_message_status",
 		Name:        "get_message_status",
 		Description: "Get the delivery and read status of a WhatsApp message with detailed tracking information",
-		InputSchema: map[string]interface{}{
+		InputSchema: map[string]any{
 			"type": "object",
-			"properties": map[string]interface{}{
-				"message_id": map[string]interface{}{
+			"properties": map[string]any{
+				"message_id": map[string]any{
 					"type":        "string",
 					"description": "The unique message ID to check status for",
 					"minLength":   10,
 					"maxLength":   100,
 					"pattern":     "^[a-zA-Z0-9_-]+$",
 				},
-				"include_read_receipts": map[string]interface{}{
+				"include_read_receipts": map[string]any{
 					"type":        "boolean",
 					"description": "Include read receipt information if available (optional)",
 					"default":     true,
 				},
-				"include_delivery_info": map[string]interface{}{
+				"include_delivery_info": map[string]any{
 					"type":        "boolean",
 					"description": "Include detailed delivery information (optional)",
 					"default":     true,
@@ -397,104 +397,104 @@ func (r *WhatsAppToolsRegistry) getGetMessageStatusTool() *entities.ToolDefiniti
 			},
 			"required": []string{"message_id"},
 		},
-		OutputSchema: map[string]interface{}{
+		OutputSchema: map[string]any{
 			"type": "object",
-			"properties": map[string]interface{}{
-				"message_id": map[string]interface{}{
+			"properties": map[string]any{
+				"message_id": map[string]any{
 					"type":        "string",
 					"description": "The message ID that was queried",
 				},
-				"status": map[string]interface{}{
+				"status": map[string]any{
 					"type":        "string",
 					"description": "Current message status",
 					"enum":        []string{"pending", "sent", "delivered", "read", "failed"},
 				},
-				"phone_number": map[string]interface{}{
+				"phone_number": map[string]any{
 					"type":        "string",
 					"description": "Recipient's phone number",
 				},
-				"message_type": map[string]interface{}{
+				"message_type": map[string]any{
 					"type":        "string",
 					"description": "Type of message",
 					"enum":        []string{"text", "image", "audio", "video", "document"},
 				},
-				"message_length": map[string]interface{}{
+				"message_length": map[string]any{
 					"type":        "integer",
 					"description": "Message length in characters (for text messages)",
 				},
-				"sent_at": map[string]interface{}{
+				"sent_at": map[string]any{
 					"type":        "string",
 					"description": "Timestamp when message was sent",
 					"format":      "date-time",
 				},
-				"delivered_at": map[string]interface{}{
+				"delivered_at": map[string]any{
 					"type":        "string",
 					"description": "Timestamp when message was delivered",
 					"format":      "date-time",
 				},
-				"read_at": map[string]interface{}{
+				"read_at": map[string]any{
 					"type":        "string",
 					"description": "Timestamp when message was read",
 					"format":      "date-time",
 				},
-				"failed_at": map[string]interface{}{
+				"failed_at": map[string]any{
 					"type":        "string",
 					"description": "Timestamp when message failed",
 					"format":      "date-time",
 				},
-				"error": map[string]interface{}{
+				"error": map[string]any{
 					"type":        "string",
 					"description": "Error message if status is failed",
 				},
-				"read_receipts": map[string]interface{}{
+				"read_receipts": map[string]any{
 					"type":        "array",
 					"description": "Read receipt information (for group messages)",
-					"items": map[string]interface{}{
+					"items": map[string]any{
 						"type": "object",
-						"properties": map[string]interface{}{
-							"phone_number": map[string]interface{}{
+						"properties": map[string]any{
+							"phone_number": map[string]any{
 								"type":        "string",
 								"description": "Phone number of the reader",
 							},
-							"read_at": map[string]interface{}{
+							"read_at": map[string]any{
 								"type":        "string",
 								"description": "When the message was read",
 								"format":      "date-time",
 							},
-							"user_name": map[string]interface{}{
+							"user_name": map[string]any{
 								"type":        "string",
 								"description": "Display name of the reader",
 							},
 						},
 					},
 				},
-				"delivery_info": map[string]interface{}{
+				"delivery_info": map[string]any{
 					"type":        "object",
 					"description": "Detailed delivery information",
-					"properties": map[string]interface{}{
-						"attempts": map[string]interface{}{
+					"properties": map[string]any{
+						"attempts": map[string]any{
 							"type":        "integer",
 							"description": "Number of delivery attempts",
 						},
-						"retry_count": map[string]interface{}{
+						"retry_count": map[string]any{
 							"type":        "integer",
 							"description": "Number of retries performed",
 						},
-						"cost": map[string]interface{}{
+						"cost": map[string]any{
 							"type":        "number",
 							"description": "Message delivery cost",
 						},
-						"provider": map[string]interface{}{
+						"provider": map[string]any{
 							"type":        "string",
 							"description": "Service provider used",
 						},
-						"network_info": map[string]interface{}{
+						"network_info": map[string]any{
 							"type":        "object",
 							"description": "Network and carrier information",
 						},
 					},
 				},
-				"metadata": map[string]interface{}{
+				"metadata": map[string]any{
 					"type":        "object",
 					"description": "Additional message metadata",
 				},
@@ -809,7 +809,7 @@ func (r *WhatsAppToolsRegistry) SendBulkMessagesHandler(ctx context.Context, par
 		return nil, fmt.Errorf("recipients parameter is required")
 	}
 
-	recipientsList, ok := recipientsRaw.([]interface{})
+	recipientsList, ok := recipientsRaw.([]any)
 	if !ok {
 		return nil, fmt.Errorf("recipients must be an array")
 	}
@@ -817,7 +817,7 @@ func (r *WhatsAppToolsRegistry) SendBulkMessagesHandler(ctx context.Context, par
 	// Convert to BulkRecipient structs
 	recipients := make([]BulkRecipient, len(recipientsList))
 	for i, recipientRaw := range recipientsList {
-		recipientMap, ok := recipientRaw.(map[string]interface{})
+		recipientMap, ok := recipientRaw.(map[string]any)
 		if !ok {
 			return nil, fmt.Errorf("recipient %d must be an object", i)
 		}
@@ -839,7 +839,7 @@ func (r *WhatsAppToolsRegistry) SendBulkMessagesHandler(ctx context.Context, par
 
 		// Optional variables
 		if variables, exists := recipientMap["variables"]; exists {
-			if variablesMap, ok := variables.(map[string]interface{}); ok {
+			if variablesMap, ok := variables.(map[string]any); ok {
 				recipient.Variables = make(map[string]string)
 				for k, v := range variablesMap {
 					if strVal, ok := v.(string); ok {

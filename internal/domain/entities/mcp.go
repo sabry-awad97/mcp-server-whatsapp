@@ -45,8 +45,8 @@ type ToolDefinition struct {
 	Version      string                 `json:"version,omitempty"`
 	Category     string                 `json:"category,omitempty"`
 	Tags         []string               `json:"tags,omitempty"`
-	InputSchema  map[string]interface{} `json:"input_schema"`
-	OutputSchema map[string]interface{} `json:"output_schema,omitempty"`
+	InputSchema  map[string]any `json:"input_schema"`
+	OutputSchema map[string]any `json:"output_schema,omitempty"`
 	Examples     []ToolExample          `json:"examples,omitempty"`
 	Deprecated   bool                   `json:"deprecated,omitempty"`
 	CreatedAt    time.Time              `json:"created_at"`
@@ -57,16 +57,16 @@ type ToolDefinition struct {
 type ToolExample struct {
 	Name        string                 `json:"name"`
 	Description string                 `json:"description"`
-	Input       map[string]interface{} `json:"input"`
-	Output      interface{}            `json:"output"`
+	Input       map[string]any `json:"input"`
+	Output      any            `json:"output"`
 }
 
 // ToolExecution represents a tool execution instance
 type ToolExecution struct {
 	ID          string                 `json:"id"`
 	ToolName    string                 `json:"tool_name"`
-	Arguments   map[string]interface{} `json:"arguments"`
-	Result      interface{}            `json:"result,omitempty"`
+	Arguments   map[string]any `json:"arguments"`
+	Result      any            `json:"result,omitempty"`
 	Error       *ExecutionError        `json:"error,omitempty"`
 	Status      ExecutionStatus        `json:"status"`
 	StartedAt   time.Time              `json:"started_at"`
@@ -90,7 +90,7 @@ const (
 type ExecutionError struct {
 	Code    string      `json:"code"`
 	Message string      `json:"message"`
-	Details interface{} `json:"details,omitempty"`
+	Details any `json:"details,omitempty"`
 }
 
 // ResourceDefinition represents a resource entity

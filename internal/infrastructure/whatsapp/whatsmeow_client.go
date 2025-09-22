@@ -94,7 +94,7 @@ func NewWhatsmeowClient(config WhatsmeowConfig, logger zerolog.Logger) (*Whatsme
 
 // setupEventHandlers configures event handlers for the WhatsApp client
 func (w *WhatsmeowClient) setupEventHandlers() {
-	w.client.AddEventHandler(func(evt interface{}) {
+	w.client.AddEventHandler(func(evt any) {
 		switch v := evt.(type) {
 		case *events.Connected:
 			w.connected = true
@@ -151,7 +151,8 @@ func (w *WhatsmeowClient) Connect(ctx context.Context) error {
 
 		// Wait for QR code and display it
 		for evt := range qrChan {
-			if evt.Event == "code" {
+			switch evt.Event {
+			case "code":
 				w.logger.Info().
 					Str("qr_code", evt.Code).
 					Msg("QR code received - displaying in terminal and web interface")
@@ -164,7 +165,7 @@ func (w *WhatsmeowClient) Connect(ctx context.Context) error {
 					fmt.Println("Scan this QR code with your WhatsApp mobile app")
 				}
 
-			} else if evt.Event == "success" {
+			case "success":
 				w.logger.Info().Msg("QR code scan successful")
 				w.qrService.UpdateStatus("connected")
 
@@ -174,11 +175,11 @@ func (w *WhatsmeowClient) Connect(ctx context.Context) error {
 					w.qrService.Stop(context.Background())
 				}()
 
-			} else if evt.Event == "timeout" {
+			case "timeout":
 				w.logger.Warn().Msg("QR code scan timeout")
 				w.qrService.UpdateStatus("expired")
 
-			} else {
+			default:
 				w.logger.Info().
 					Str("event", evt.Event).
 					Msg("QR channel event")
@@ -362,7 +363,7 @@ func (w *WhatsmeowClient) GetMessageStatus(ctx context.Context, messageID string
 		SentAt:        time.Now(),
 		MessageType:   "text",
 		MessageLength: 0,
-		Metadata:      make(map[string]interface{}),
+		Metadata:      make(map[string]any),
 	}, nil
 }
 

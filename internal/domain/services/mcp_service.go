@@ -25,10 +25,10 @@ type MCPService struct {
 
 // Logger interface for structured logging
 type Logger interface {
-	Info(msg string, fields ...interface{})
-	Error(msg string, err error, fields ...interface{})
-	Debug(msg string, fields ...interface{})
-	Warn(msg string, fields ...interface{})
+	Info(msg string, fields ...any)
+	Error(msg string, err error, fields ...any)
+	Debug(msg string, fields ...any)
+	Warn(msg string, fields ...any)
 }
 
 // NewMCPService creates a new MCP service instance

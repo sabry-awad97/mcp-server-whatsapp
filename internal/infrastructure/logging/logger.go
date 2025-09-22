@@ -76,35 +76,35 @@ func NewFileLogger(level, filename string) (*ZerologLogger, error) {
 }
 
 // Info logs an info message
-func (l *ZerologLogger) Info(msg string, fields ...interface{}) {
+func (l *ZerologLogger) Info(msg string, fields ...any) {
 	event := l.logger.Info()
 	l.addFields(event, fields...)
 	event.Msg(msg)
 }
 
 // Error logs an error message
-func (l *ZerologLogger) Error(msg string, err error, fields ...interface{}) {
+func (l *ZerologLogger) Error(msg string, err error, fields ...any) {
 	event := l.logger.Error().Err(err)
 	l.addFields(event, fields...)
 	event.Msg(msg)
 }
 
 // Debug logs a debug message
-func (l *ZerologLogger) Debug(msg string, fields ...interface{}) {
+func (l *ZerologLogger) Debug(msg string, fields ...any) {
 	event := l.logger.Debug()
 	l.addFields(event, fields...)
 	event.Msg(msg)
 }
 
 // Warn logs a warning message
-func (l *ZerologLogger) Warn(msg string, fields ...interface{}) {
+func (l *ZerologLogger) Warn(msg string, fields ...any) {
 	event := l.logger.Warn()
 	l.addFields(event, fields...)
 	event.Msg(msg)
 }
 
 // addFields adds key-value pairs to the log event
-func (l *ZerologLogger) addFields(event *zerolog.Event, fields ...interface{}) {
+func (l *ZerologLogger) addFields(event *zerolog.Event, fields ...any) {
 	for i := 0; i < len(fields); i += 2 {
 		if i+1 < len(fields) {
 			key, ok := fields[i].(string)
@@ -117,7 +117,7 @@ func (l *ZerologLogger) addFields(event *zerolog.Event, fields ...interface{}) {
 }
 
 // WithFields returns a new logger with additional fields
-func (l *ZerologLogger) WithFields(fields map[string]interface{}) services.Logger {
+func (l *ZerologLogger) WithFields(fields map[string]any) services.Logger {
 	ctx := l.logger.With()
 	for key, value := range fields {
 		ctx = ctx.Interface(key, value)
@@ -214,28 +214,28 @@ func NewCompositeLogger(loggers ...services.Logger) *CompositeLogger {
 }
 
 // Info logs to all underlying loggers
-func (c *CompositeLogger) Info(msg string, fields ...interface{}) {
+func (c *CompositeLogger) Info(msg string, fields ...any) {
 	for _, logger := range c.loggers {
 		logger.Info(msg, fields...)
 	}
 }
 
 // Error logs to all underlying loggers
-func (c *CompositeLogger) Error(msg string, err error, fields ...interface{}) {
+func (c *CompositeLogger) Error(msg string, err error, fields ...any) {
 	for _, logger := range c.loggers {
 		logger.Error(msg, err, fields...)
 	}
 }
 
 // Debug logs to all underlying loggers
-func (c *CompositeLogger) Debug(msg string, fields ...interface{}) {
+func (c *CompositeLogger) Debug(msg string, fields ...any) {
 	for _, logger := range c.loggers {
 		logger.Debug(msg, fields...)
 	}
 }
 
 // Warn logs to all underlying loggers
-func (c *CompositeLogger) Warn(msg string, fields ...interface{}) {
+func (c *CompositeLogger) Warn(msg string, fields ...any) {
 	for _, logger := range c.loggers {
 		logger.Warn(msg, fields...)
 	}
@@ -244,20 +244,20 @@ func (c *CompositeLogger) Warn(msg string, fields ...interface{}) {
 // StructuredLogger provides structured logging capabilities
 type StructuredLogger struct {
 	*ZerologLogger
-	context map[string]interface{}
+	context map[string]any
 }
 
 // NewStructuredLogger creates a new structured logger
 func NewStructuredLogger(baseLogger *ZerologLogger) *StructuredLogger {
 	return &StructuredLogger{
 		ZerologLogger: baseLogger,
-		context:       make(map[string]interface{}),
+		context:       make(map[string]any),
 	}
 }
 
 // WithContext adds context to the logger
-func (s *StructuredLogger) WithContext(key string, value interface{}) *StructuredLogger {
-	newContext := make(map[string]interface{})
+func (s *StructuredLogger) WithContext(key string, value any) *StructuredLogger {
+	newContext := make(map[string]any)
 	for k, v := range s.context {
 		newContext[k] = v
 	}
@@ -296,7 +296,7 @@ type LogEvent struct {
 	Type      string                 `json:"type"`
 	Message   string                 `json:"message"`
 	Timestamp time.Time              `json:"timestamp"`
-	Fields    map[string]interface{} `json:"fields"`
+	Fields    map[string]any `json:"fields"`
 }
 
 // NewLogEvent creates a new log event
@@ -306,12 +306,12 @@ func NewLogEvent(eventType, message string) LogEvent {
 		Type:      eventType,
 		Message:   message,
 		Timestamp: time.Now(),
-		Fields:    make(map[string]interface{}),
+		Fields:    make(map[string]any),
 	}
 }
 
 // WithField adds a field to the log event
-func (e LogEvent) WithField(key string, value interface{}) LogEvent {
+func (e LogEvent) WithField(key string, value any) LogEvent {
 	e.Fields[key] = value
 	return e
 }

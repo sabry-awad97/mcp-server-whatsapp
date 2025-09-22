@@ -274,7 +274,7 @@ func (s *Server) handleCoreRequest(ctx context.Context, request *ports.MCPReques
 		response.Result = result
 
 	case "ping":
-		response.Result = map[string]interface{}{"status": "pong"}
+		response.Result = map[string]any{"status": "pong"}
 
 	default:
 		return nil, fmt.Errorf("unknown method: %s", request.Method)
@@ -284,23 +284,23 @@ func (s *Server) handleCoreRequest(ctx context.Context, request *ports.MCPReques
 }
 
 // handleInitialize handles the initialize request
-func (s *Server) handleInitialize(ctx context.Context, request *ports.MCPRequest) (interface{}, error) {
-	return map[string]interface{}{
+func (s *Server) handleInitialize(ctx context.Context, request *ports.MCPRequest) (any, error) {
+	return map[string]any{
 		"protocolVersion": "2024-11-05",
-		"capabilities": map[string]interface{}{
-			"tools": map[string]interface{}{
+		"capabilities": map[string]any{
+			"tools": map[string]any{
 				"listChanged": true,
 			},
-			"logging": map[string]interface{}{},
-			"resources": map[string]interface{}{
+			"logging": map[string]any{},
+			"resources": map[string]any{
 				"subscribe":   true,
 				"listChanged": true,
 			},
-			"prompts": map[string]interface{}{
+			"prompts": map[string]any{
 				"listChanged": true,
 			},
 		},
-		"serverInfo": map[string]interface{}{
+		"serverInfo": map[string]any{
 			"name":    s.serverInfo.Name,
 			"version": s.serverInfo.Version,
 		},
@@ -311,25 +311,25 @@ func (s *Server) handleInitialize(ctx context.Context, request *ports.MCPRequest
 }
 
 // handleToolsList handles the tools/list request
-func (s *Server) handleToolsList(ctx context.Context, request *ports.MCPRequest) (interface{}, error) {
+func (s *Server) handleToolsList(ctx context.Context, request *ports.MCPRequest) (any, error) {
 	tools := s.mcpService.GetRegisteredTools()
 
-	toolsList := make([]map[string]interface{}, len(tools))
+	toolsList := make([]map[string]any, len(tools))
 	for i, tool := range tools {
-		toolsList[i] = map[string]interface{}{
+		toolsList[i] = map[string]any{
 			"name":        tool.Name,
 			"description": tool.Description,
 			"inputSchema": tool.InputSchema,
 		}
 	}
 
-	return map[string]interface{}{
+	return map[string]any{
 		"tools": toolsList,
 	}, nil
 }
 
 // handleToolsCall handles the tools/call request
-func (s *Server) handleToolsCall(ctx context.Context, request *ports.MCPRequest) (interface{}, error) {
+func (s *Server) handleToolsCall(ctx context.Context, request *ports.MCPRequest) (any, error) {
 	// Extract tool call parameters
 	params, ok := request.Params["name"]
 	if !ok {
@@ -341,9 +341,9 @@ func (s *Server) handleToolsCall(ctx context.Context, request *ports.MCPRequest)
 		return nil, fmt.Errorf("invalid tool name type")
 	}
 
-	arguments := make(map[string]interface{})
+	arguments := make(map[string]any)
 	if args, exists := request.Params["arguments"]; exists {
-		if argsMap, ok := args.(map[string]interface{}); ok {
+		if argsMap, ok := args.(map[string]any); ok {
 			arguments = argsMap
 		}
 	}
@@ -360,7 +360,7 @@ func (s *Server) handleToolsCall(ctx context.Context, request *ports.MCPRequest)
 	}
 
 	// Format response
-	content := []map[string]interface{}{
+	content := []map[string]any{
 		{
 			"type": "text",
 			"text": fmt.Sprintf("Tool '%s' executed successfully", toolName),
@@ -378,10 +378,10 @@ func (s *Server) handleToolsCall(ctx context.Context, request *ports.MCPRequest)
 		}
 	}
 
-	return map[string]interface{}{
+	return map[string]any{
 		"content": content,
 		"isError": execution.Status == entities.ExecutionStatusFailed,
-		"_meta": map[string]interface{}{
+		"_meta": map[string]any{
 			"executionId": execution.ID,
 			"duration":    execution.Duration.String(),
 			"status":      string(execution.Status),

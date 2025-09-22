@@ -276,8 +276,8 @@ func (s *WhatsAppService) HealthCheck(ctx context.Context) error {
 }
 
 // GetStats returns service statistics
-func (s *WhatsAppService) GetStats() map[string]interface{} {
-	return map[string]interface{}{
+func (s *WhatsAppService) GetStats() map[string]any {
+	return map[string]any{
 		"connected":   s.client.IsConnected(),
 		"uptime":      time.Since(time.Now()), // Would track actual uptime
 		"last_check":  time.Now(),
